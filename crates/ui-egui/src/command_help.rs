@@ -367,6 +367,7 @@ pub const DOCUMENTED: &[&str] = &[
     "surface.trim",
     "surface.unstitch",
     "surface.untrim",
+    "thermal.enclosure",
     "timeline.compute_all",
     "timeline.delete",
     "timeline.dependents",
