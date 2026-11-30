@@ -286,17 +286,31 @@ impl Paint {
     }
 }
 
-/// Where the fan's air goes in and out, local (u, v) on the faces and the 3D points.
-fn ports(f: &Frame, size: [f32; 3]) -> ([f32; 3], [f32; 3], Face) {
+/// One air path: a fan blowing in low, an exhaust filter high (local metres, enclosure centre at
+/// the origin, x right of the door, y in, z up), and the faces they are cut into.
+struct AirPath {
+    inlet: [f32; 3],
+    in_face: Face,
+    outlet: [f32; 3],
+    out_face: Face,
+}
+
+/// The fan and filter positions for the chosen arrangement.
+fn air_paths(f: &Frame, size: [f32; 3]) -> Vec<AirPath> {
     let [w, d, h] = size;
-    let inlet = [0.0, -d / 2.0, -h / 2.0 + 0.12 * h];
-    let outlet = match f.outlet {
-        Outlet::FrontTop => [0.0, -d / 2.0, h / 2.0 - 0.12 * h],
-        Outlet::Roof => [0.0, 0.0, h / 2.0],
-        Outlet::BackTop => [0.0, d / 2.0, h / 2.0 - 0.12 * h],
-        Outlet::SideTop => [w / 2.0, 0.0, h / 2.0 - 0.12 * h],
-    };
-    (inlet, outlet, f.outlet.face())
+    let (low, high) = (-h / 2.0 + 0.15 * h, h / 2.0 - 0.15 * h);
+    let front_in = [0.0, -d / 2.0, -h / 2.0 + 0.12 * h];
+    let one = |outlet: [f32; 3], out_face: Face| vec![AirPath { inlet: front_in, in_face: Face::Front, outlet, out_face }];
+    match f.outlet {
+        Outlet::BothSides => vec![
+            AirPath { inlet: [-w / 2.0, 0.0, low], in_face: Face::Left, outlet: [-w / 2.0, 0.0, high], out_face: Face::Left },
+            AirPath { inlet: [w / 2.0, 0.0, low], in_face: Face::Right, outlet: [w / 2.0, 0.0, high], out_face: Face::Right },
+        ],
+        Outlet::FrontTop => one([0.0, -d / 2.0, h / 2.0 - 0.12 * h], Face::Front),
+        Outlet::Roof => one([0.0, 0.0, h / 2.0], Face::Top),
+        Outlet::BackTop => one([0.0, d / 2.0, h / 2.0 - 0.12 * h], Face::Back),
+        Outlet::SideTop => one([w / 2.0, 0.0, h / 2.0 - 0.12 * h], Face::Right),
+    }
 }
 
 /// Draw the enclosure's faces coloured by temperature, the zones over the limit, the fan's inlet
@@ -354,13 +368,11 @@ fn paint_enclosure(painter: &egui::Painter, v: &View3<'_>, f: &Frame, inputs: &I
         }
     }
 
-    // The fan's grilles: the inlet low on the front with turning blades, the outlet high.
+    // The fans (low, blowing in, blades turning) and the exhaust filters (high).
     let blend = f.blend as f32;
+    let paths = air_paths(f, v.size);
     if blend > 0.02 && f.airflow > 0.0 {
-        let (inlet, outlet, out_face) = ports(f, v.size);
-        let (front_n, _) = face_geometry(Face::Front, w, dpt, h);
-        let (out_n, _) = face_geometry(out_face, w, dpt, h);
-        let r = (0.11 * w.min(h)).max(0.04);
+        let r = (0.11 * w.min(dpt).min(h)).max(0.04);
         let disc = |c: [f32; 3], n: [f32; 3], radius: f32, a: f32| -> [f32; 3] {
             // A point on a circle in the face's plane.
             let (e1, e2) = if n[2].abs() > 0.5 {
@@ -386,15 +398,37 @@ fn paint_enclosure(painter: &egui::Painter, v: &View3<'_>, f: &Frame, inputs: &I
                 ));
             }
         };
-        ring(inlet, front_n, Color32::from_rgb(60, 150, 255));
-        ring(outlet, out_n, Color32::from_rgb(255, 90, 60));
-        // Fan blades turning at the inlet, faster with more air.
-        if (v.visible)(front_n, inlet) {
-            let spin = p.time * (4.0 + (f.airflow as f32 / 100.0).min(20.0));
-            for b in 0..3 {
-                let a = spin + b as f32 * std::f32::consts::TAU / 3.0;
-                if let (Some(c), Some(tip)) = ((v.project)(inlet), (v.project)(disc(inlet, front_n, r * 0.85, a))) {
-                    painter.line_segment([c, tip], Stroke::new(3.0, with_alpha(Color32::from_gray(220), (255.0 * blend) as u8)));
+        // An exhaust filter: a square grille with louvres.
+        let filter = |c: [f32; 3], n: [f32; 3]| {
+            if !(v.visible)(n, c) {
+                return;
+            }
+            let corner = |k: f32| disc(c, n, r * std::f32::consts::SQRT_2, k * std::f32::consts::FRAC_PI_2 + std::f32::consts::FRAC_PI_4);
+            let pts: Vec<Pos2> = (0..4).filter_map(|k| (v.project)(corner(k as f32))).collect();
+            if pts.len() == 4 {
+                let edge = with_alpha(Color32::from_rgb(255, 90, 60), (255.0 * blend) as u8);
+                painter.add(Shape::convex_polygon(pts.clone(), with_alpha(Color32::from_gray(40), (190.0 * blend) as u8), Stroke::new(2.0, edge)));
+                for k in 1..4 {
+                    let t = k as f32 / 4.0;
+                    let a = pts[1] + (pts[2] - pts[1]) * t;
+                    let b = pts[0] + (pts[3] - pts[0]) * t;
+                    painter.line_segment([a, b], Stroke::new(1.0, edge));
+                }
+            }
+        };
+        let spin = p.time * (4.0 + (f.airflow as f32 / paths.len().max(1) as f32 / 100.0).min(20.0));
+        for path in &paths {
+            let (in_n, _) = face_geometry(path.in_face, w, dpt, h);
+            let (out_n, _) = face_geometry(path.out_face, w, dpt, h);
+            ring(path.inlet, in_n, Color32::from_rgb(60, 150, 255));
+            filter(path.outlet, out_n);
+            // Fan blades turning at the inlet, faster with more air.
+            if (v.visible)(in_n, path.inlet) {
+                for b in 0..3 {
+                    let a = spin + b as f32 * std::f32::consts::TAU / 3.0;
+                    if let (Some(c), Some(tip)) = ((v.project)(path.inlet), (v.project)(disc(path.inlet, in_n, r * 0.85, a))) {
+                        painter.line_segment([c, tip], Stroke::new(3.0, with_alpha(Color32::from_gray(220), (255.0 * blend) as u8)));
+                    }
                 }
             }
         }
@@ -419,16 +453,17 @@ fn paint_enclosure(painter: &egui::Painter, v: &View3<'_>, f: &Frame, inputs: &I
             let alpha = (natural_alpha * 220.0 * (1.0 - (2.0 * s - 1.0).abs()).max(0.15)) as u8;
             painter.circle_filled(pos, 1.6 + 1.6 * s, with_alpha(ramp((t - p.lo) / (p.hi - p.lo).max(1e-6)), alpha));
         }
-        if blend > 0.03 && f.airflow > 0.0 {
-            let (inlet, outlet, _) = ports(f, v.size);
+        if blend > 0.03 && f.airflow > 0.0 && !paths.is_empty() {
             let volume = (w * dpt * h).max(1e-3);
             let ach = (f.airflow as f32 / volume).max(1.0);
             let speed = (ach / 250.0).clamp(0.15, 1.4);
             for i in 0..90u32 {
-                // A curved path: in at the inlet, spread across the width, up the middle, out.
+                // A curved path: in at a fan, across into the enclosure past the equipment, up
+                // and out of that side's filter.
+                let AirPath { inlet, outlet, .. } = paths[i as usize % paths.len()];
                 let s = (hash(i, 7) + p.time * speed * (0.8 + 0.4 * hash(i, 8))).fract();
-                let spread = [(hash(i, 9) - 0.5) * 0.8 * w, (hash(i, 10) - 0.5) * 0.6 * dpt, 0.0];
-                let ctrl = [spread[0], spread[1], 0.0];
+                let mid = [(inlet[0] + outlet[0]) / 2.0, (inlet[1] + outlet[1]) / 2.0];
+                let ctrl = [mid[0] * 0.2 + (hash(i, 9) - 0.5) * 0.8 * w, mid[1] * 0.2 + (hash(i, 10) - 0.5) * 0.6 * dpt, 0.0];
                 let q = |a: f32, b: f32, c: f32| (1.0 - s) * (1.0 - s) * a + 2.0 * (1.0 - s) * s * b + s * s * c;
                 let pt = [q(inlet[0], ctrl[0], outlet[0]), q(inlet[1], ctrl[1], outlet[1]), q(inlet[2], ctrl[2], outlet[2])];
                 let Some(pos) = (v.project)(pt) else { continue };
@@ -677,7 +712,7 @@ pub fn viewport_overlay(app: &SolveApp, painter: &egui::Painter, proj: &crate::v
     legend(painter, x, y0, y1, lo, hi, frame.limit, Color32::WHITE, Color32::from_rgb(255, 80, 80));
     let mut lines = vec![caption(d, &frame, r)];
     if let Some(fc) = &r.fan_case {
-        lines.push(format!("Fan {:.0} m³/h: top {:.1} °C (−{:.1} K)", fc.airflow_m3_h, fc.t_top_c, fc.top_reduction_k));
+        lines.push(format!("{}: top {:.1} °C (−{:.1} K)", fan_text(fc), fc.t_top_c, fc.top_reduction_k));
     }
     let text = lines.join("\n");
     let galley = painter.layout(text, egui::FontId::proportional(tk.font_small), Color32::WHITE, 360.0);
@@ -781,23 +816,34 @@ fn refresh_model_box(app: &mut SolveApp, d: &mut ThermalPanel) {
     });
 }
 
+/// "2 fans × 276 m³/h = 551 m³/h", or "551 m³/h" for one fan.
+fn fan_text(fc: &thermal::FanCase) -> String {
+    if fc.fans > 1 {
+        format!("{} fans × {:.0} m³/h = {:.0} m³/h", fc.fans, fc.airflow_per_fan_m3_h, fc.airflow_m3_h)
+    } else {
+        format!("{:.0} m³/h", fc.airflow_m3_h)
+    }
+}
+
 fn ventilation_inputs(ui: &mut egui::Ui, d: &mut ThermalPanel) {
     let v = &mut d.inputs.ventilation;
     ui.checkbox(&mut v.fan_on, "Filter fan on").on_hover_text(
-        "Forced ventilation: the fan pulls outside air in low at the front and blows it out high. The picture and the results show the fan case.",
+        "Forced ventilation: the fans blow outside air in low and it leaves high through the exhaust filters. The picture and the results show the fan case.",
     );
     egui::Grid::new("thermal-fan").num_columns(2).spacing([8.0, 4.0]).show(ui, |ui| {
         num(
             ui,
-            "Airflow",
+            "Airflow (total)",
             &mut v.airflow_m3_h,
             0.0..=100_000.0,
             5.0,
             " m³/h",
-            "Fan free-blowing airflow derated for the filters (maker's data). 0 sizes it: the airflow that puts the top at the limit.",
+            "Total airflow of all the fans, with the filters fitted (maker's data). 0 sizes it: the airflow that puts the top at the limit. With two fans each takes half.",
         );
-        ui.label("Outlet").on_hover_text("Where the exhaust filter sits. Keep it high and away from the inlet so the air sweeps the hot zone.");
-        egui::ComboBox::from_id_salt("thermal-outlet").selected_text(v.outlet.label()).width(160.0).show_ui(ui, |ui| {
+        ui.label("Arrangement").on_hover_text(
+            "Where the fans and the exhaust filters sit. Fans low blowing in, filters high, so the air sweeps up past the equipment and out of the hot zone.",
+        );
+        egui::ComboBox::from_id_salt("thermal-outlet").selected_text(v.outlet.label()).width(220.0).show_ui(ui, |ui| {
             for o in Outlet::ALL {
                 ui.selectable_value(&mut v.outlet, o, o.label());
             }
@@ -1053,7 +1099,7 @@ fn results_view(ui: &mut egui::Ui, inputs: &Inputs, r: &Results) {
         row("Heater (incl. 15 %)", format!("{:.0} W", r.heater_w));
         row("Dew point (night)", format!("{:.1} °C", r.dew_point_c));
         if let Some(fc) = &r.fan_case {
-            row("Fan case airflow", format!("{:.0} m³/h ({})", fc.airflow_m3_h, if fc.sized { "sized" } else { "entered" }));
+            row("Fan case airflow", format!("{} ({})", fan_text(fc), if fc.sized { "sized" } else { "entered" }));
             row("With fan: top / mid / bottom", format!("{:.1} / {:.1} / {:.1} °C", fc.t_top_c, fc.t_mean_c, fc.t_bottom_c));
             row("With fan: outlet air", format!("{:.1} °C", fc.t_outlet_c));
             row("Top reduced by the fan", format!("{:.1} K", fc.top_reduction_k));
@@ -1146,11 +1192,11 @@ fn body(app: &mut SolveApp, ui: &mut egui::Ui, d: &mut ThermalPanel) {
                 if let Some(fc) = &r.fan_case {
                     let (text, colour) = if fc.passes {
                         (
-                            format!("WITH FAN  {:.0} m³/h, top {:.1} °C (−{:.1} K)", fc.airflow_m3_h, fc.t_top_c, fc.top_reduction_k),
+                            format!("WITH FAN  {}, top {:.1} °C (−{:.1} K)", fan_text(fc), fc.t_top_c, fc.top_reduction_k),
                             Color32::from_rgb(40, 160, 70),
                         )
                     } else {
-                        (format!("WITH FAN  {:.0} m³/h, top still {:.1} °C", fc.airflow_m3_h, fc.t_top_c), visuals.error_fg_color)
+                        (format!("WITH FAN  {}, top still {:.1} °C", fan_text(fc), fc.t_top_c), visuals.error_fg_color)
                     };
                     ui.label(RichText::new(text).strong().color(colour));
                 }
@@ -1260,6 +1306,7 @@ mod tests {
         let on = Frame::at(&inputs, &r, 12.0, 1.0);
         assert!(on.air(1.0) < off.air(1.0) - 1.0);
         assert!(on.air(1.0) <= r.t_limit_c + 0.1, "sized fan puts the top at the limit");
+        assert_eq!(air_paths(&on, [0.8, 0.6, 2.0]).len(), 2, "both sides by default");
         let half = Frame::at(&inputs, &r, 12.0, 0.5);
         assert!(half.air(1.0) < off.air(1.0) && half.air(1.0) > on.air(1.0));
     }

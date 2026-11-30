@@ -339,13 +339,16 @@ pub struct Inputs {
     pub ventilation: Ventilation,
 }
 
-/// Where a filter fan's air leaves the enclosure. The air comes in low on the front (inlet
-/// grille, or the fan blowing in) and leaves high.
+/// The fan and filter arrangement. The air comes in low (the fan blowing in through its filter)
+/// and leaves high through an exhaust filter.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Outlet {
-    /// Exhaust grille high on the front (door).
+    /// Both side panels: a fan in the low cut-out blowing in, an exhaust filter in the high
+    /// cut-out. Two fans in parallel share the airflow.
     #[default]
+    BothSides,
+    /// One fan low on the front (door), exhaust grille high on the front.
     FrontTop,
     /// Roof vent or roof fan.
     Roof,
@@ -356,17 +359,33 @@ pub enum Outlet {
 }
 
 impl Outlet {
-    pub const ALL: [Outlet; 4] = [Outlet::FrontTop, Outlet::Roof, Outlet::BackTop, Outlet::SideTop];
+    pub const ALL: [Outlet; 5] = [Outlet::BothSides, Outlet::FrontTop, Outlet::Roof, Outlet::BackTop, Outlet::SideTop];
     pub fn label(self) -> &'static str {
         match self {
+            Outlet::BothSides => "Both sides: fan low, filter high",
             Outlet::FrontTop => "Front, high (exhaust grille)",
             Outlet::Roof => "Roof",
             Outlet::BackTop => "Back, high",
             Outlet::SideTop => "Right side, high",
         }
     }
+    /// Number of fans sharing the airflow.
+    pub fn fans(self) -> u32 {
+        if self == Outlet::BothSides { 2 } else { 1 }
+    }
+    /// The faces the fans and filters are cut into (they must not be against a wall).
+    pub fn faces(self) -> &'static [Face] {
+        match self {
+            Outlet::BothSides => &[Face::Left, Face::Right],
+            Outlet::FrontTop => &[Face::Front],
+            Outlet::Roof => &[Face::Front, Face::Top],
+            Outlet::BackTop => &[Face::Front, Face::Back],
+            Outlet::SideTop => &[Face::Front, Face::Right],
+        }
+    }
     pub fn face(self) -> Face {
         match self {
+            Outlet::BothSides => Face::Right,
             Outlet::FrontTop => Face::Front,
             Outlet::Roof => Face::Top,
             Outlet::BackTop => Face::Back,
@@ -387,7 +406,7 @@ pub struct Ventilation {
 
 impl Default for Ventilation {
     fn default() -> Self {
-        Self { fan_on: false, airflow_m3_h: 0.0, outlet: Outlet::FrontTop }
+        Self { fan_on: false, airflow_m3_h: 0.0, outlet: Outlet::BothSides }
     }
 }
 
@@ -439,8 +458,12 @@ pub fn airflow_for_top(p: f64, ka: f64, c: f64, f: f64, allow: f64) -> Option<f6
 /// The fan case at the worst hour.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct FanCase {
-    /// Airflow used, m³/h.
+    /// Airflow used, m³/h (all fans together).
     pub airflow_m3_h: f64,
+    /// Number of fans sharing it.
+    pub fans: u32,
+    /// Airflow of each fan, m³/h, with the filters fitted.
+    pub airflow_per_fan_m3_h: f64,
     /// Whether the airflow is the required one (none was entered): the airflow that brings the
     /// top to the limit with the stratification the fan leaves.
     pub sized: bool,
@@ -758,6 +781,8 @@ pub fn calculate(inputs: &Inputs) -> Result<Results, String> {
         let volume = inputs.height_mm * inputs.width_mm * inputs.depth_mm / 1.0e9;
         FanCase {
             airflow_m3_h: round(v, 1),
+            fans: inputs.ventilation.outlet.fans(),
+            airflow_per_fan_m3_h: round(v / f64::from(inputs.ventilation.outlet.fans()), 1),
             sized,
             air_w_k: round(v / factor, 2),
             t_bottom_c: round(env.t_max + b, 2),
@@ -823,6 +848,18 @@ pub fn calculate(inputs: &Inputs) -> Result<Results, String> {
             "With the fan at {:.0} m³/h the top is still {:.1} °C, above the {limit:.0} °C limit: a bigger fan, a heat exchanger or a cooling unit.",
             fc.airflow_m3_h, fc.t_top_c
         ));
+    }
+    if fan_case.is_some() {
+        let outlet = inputs.ventilation.outlet;
+        let blocked: Vec<&str> = outlet.faces().iter().filter(|f| inputs.installation.covered_face(**f)).map(|f| f.label()).collect();
+        if !blocked.is_empty() {
+            warnings.push(format!(
+                "The fan arrangement \"{}\" needs openings in the {} panel, but this installation type puts it against a wall or a neighbour: \
+                 keep the fan maker's clearance in front of every fan and filter, or choose another arrangement.",
+                outlet.label(),
+                blocked.join(" and ").to_lowercase()
+            ));
+        }
     }
     if fan_case.is_some() && inputs.solar.outdoor {
         notes.push("Filter fans bring outside air and dust in and lower the IP rating; check the rating the fan and filters leave against the specification.".into());
@@ -1094,6 +1131,29 @@ mod tests {
         i.ventilation.airflow_m3_h = fc.airflow_m3_h / 2.0;
         let half = calculate(&i).unwrap().fan_case.unwrap();
         assert!(!half.passes && half.t_top_c > 40.0, "{half:?}");
+    }
+
+    #[test]
+    fn two_side_fans_share_the_airflow_and_need_free_sides() {
+        let mut i = indoor(2000.0, 800.0, 600.0, Installation::FreeStanding, 1000.0);
+        i.environment.t_max = 35.0;
+        i.environment.t_internal_limit = 40.0;
+        i.ventilation.fan_on = true;
+        assert_eq!(i.ventilation.outlet, Outlet::BothSides);
+        let r = calculate(&i).unwrap();
+        let fc = r.fan_case.clone().unwrap();
+        assert_eq!(fc.fans, 2);
+        assert!((fc.airflow_per_fan_m3_h * 2.0 - fc.airflow_m3_h).abs() < 0.2, "{fc:?}");
+        assert!(!r.warnings.iter().any(|w| w.contains("arrangement")));
+        // In a row, the side panels are against the neighbours.
+        i.installation = Installation::MiddleOfSuite;
+        let r = calculate(&i).unwrap();
+        assert!(r.warnings.iter().any(|w| w.contains("arrangement") && w.contains("left side and right side panel")), "{:?}", r.warnings);
+        // One fan on the front carries it all.
+        i.ventilation.outlet = Outlet::FrontTop;
+        let fc = calculate(&i).unwrap().fan_case.unwrap();
+        assert_eq!(fc.fans, 1);
+        assert_eq!(fc.airflow_per_fan_m3_h, fc.airflow_m3_h);
     }
 
     #[test]

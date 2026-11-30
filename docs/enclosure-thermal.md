@@ -45,9 +45,9 @@ it, or put it in a tab group. Close it with its ✕. Your inputs are kept until 
 | Enclosure | H, W and D in mm. **Use model size** takes them from the bounding box of the bodies in the open design (Z = height, X = width, Y = depth). Also sets the installation type (IEC TR 60890 types 1 to 7), the material (k value) and the distribution factor c. |
 | Heat losses | One line per item: quantity, loss per item at rated current (W), load (operating current over rated, 0 to 1), and **I²** for losses that rise with the square of current (breakers, contactors, busbars, cables). Leave I² off for VSDs, PSUs and PLCs. |
 | Ambient and limits | Design max, 24 h average and night minimum ambient, night RH, altitude, internal limit, heater setpoint, condensation margin and idle losses. The **AS/NZS IEC 61439.1 normal service** button sets 40 °C max and 35 °C average. |
-| Ventilation (filter fan) | **Filter fan on**, the **airflow** (0 sizes it for you: the airflow that brings the top of the enclosure down to the limit) and the **outlet** position (front top, roof, back top or side top). The inlet is always low on the front. |
+| Ventilation (filter fan) | **Filter fan on**, the **airflow** (0 sizes it for you: the airflow that brings the top of the enclosure down to the limit) and the **arrangement**. The default is **Both sides: fan low, filter high**: a fan in the low cut-out of each side panel blowing in, and an exhaust filter in the high cut-out of each side, so two fans share the airflow. The other arrangements use one fan low on the front, with the exhaust filter high on the front, on the roof, high on the back or high on the right side. The tab warns if the installation type puts a fan or filter face against a wall or a neighbour. |
 | Outdoor sun | Latitude (SEQ is about −27.5), design day (355 is 21 December), the compass bearing the door faces (N/E/S/W buttons), finish absorptance (with presets), sunshield transmission, clear-sky scale, ground albedo and outside film coefficient. |
-| Results | Effective area, k·Ae, losses, solar gain at the worst hour, mean, top and bottom internal temperatures, excess heat, fan airflow, heat exchanger, cooling unit and heater sizes, recommendation, warnings and notes. With the fan on, it adds the fan case: airflow (sized or entered), top, mid and bottom temperatures with the fan, outlet air temperature, how far the top dropped, air changes per hour, and PASS or FAIL. **Faces** lists the per-face areas, factors, irradiance and surface temperatures. |
+| Results | Effective area, k·Ae, losses, solar gain at the worst hour, mean, top and bottom internal temperatures, excess heat, fan airflow, heat exchanger, cooling unit and heater sizes, recommendation, warnings and notes. With the fan on, it adds the fan case: airflow (sized or entered; with two fans, the airflow per fan and the total), top, mid and bottom temperatures with the fan, outlet air temperature, how far the top dropped, air changes per hour, and PASS or FAIL. **Faces** lists the per-face areas, factors, irradiance and surface temperatures. |
 | Report | **Copy calculation sheet** copies a plain-text calculation for your design report. **Copy inputs (JSON)** saves the inputs as a record. **Load inputs** reads them back. **Reset to example** restores the defaults. |
 
 ## 3a. Heat and airflow on the model (3D view)
@@ -65,8 +65,10 @@ This is display only: the design is not changed, and **Show on model** off remov
   gets a red ring and a "Hot spot" label with its temperature.
 - **Air, fan off.** Warm air rises from the equipment and collects under the roof (natural
   convection). The plume is stronger when the rise is bigger.
-- **Air, fan on.** A fan symbol turns at the inlet (low on the front) and at the outlet you chose.
-  The air stream runs from the inlet, through the enclosure, to the outlet. The top zone cools from
+- **Air, fan on.** With the default arrangement, a fan with turning blades shows in the low
+  cut-out of each side panel and a louvred filter in each high cut-out. The air streams in at both
+  fans, sweeps in past the equipment, rises and leaves through the filters on the same sides.
+  With a one-fan arrangement, the fan is low on the front and the stream runs to the filter you chose. The top zone cools from
   red towards the limit as the fan comes in. The caption shows the top temperature with the fan
   and how much it dropped.
 - **Outdoors.** The sun position and the hour follow the tab, so **▶ Play day** also plays on the
@@ -160,12 +162,13 @@ Use the indoor case from 5.1 (limit 40 °C, ambient 35 °C).
 1. Open a design with the enclosure modelled, or an empty design. Turn on **Show on model**. The
    enclosure in the 3D view turns red at the top, with pulsing outlines and a "Hot spot 76 °C"
    label. The warm-air plume rises to the roof.
-2. Press **Fan on** (airflow 0, outlet front top). The picture cools over about a second, and the
-   air stream runs from the low front inlet to the high outlet. Expected:
+2. Press **Fan on** (airflow 0, arrangement **Both sides: fan low, filter high**). The picture
+   cools over about a second. Fans turn in the low cut-outs of both side panels, and the air rises
+   to the filters in the high cut-outs. Expected:
 
 | Result | Expected |
 |---|---|
-| Fan case airflow | **551 m³/h (sized)**, about 5 % above the basic **523 m³/h** |
+| Fan case airflow | **2 fans × 276 m³/h = 551 m³/h (sized)**, about 5 % above the basic **523 m³/h** |
 | With fan: top / mid / bottom | **40.0 / 38.3 / 36.5 °C** |
 | Top reduced by the fan | **36.4 K** |
 | Air changes | about **574 per hour** (0.96 m³ enclosure) |
@@ -173,10 +176,13 @@ Use the indoor case from 5.1 (limit 40 °C, ambient 35 °C).
 
 3. Set the airflow to **523** (the basic formula). The top is **40.2 °C**, FAIL, with a warning that the fan is just short. This is the stratification margin the basic formula leaves out.
 4. Set the airflow to **300**. The top is **43.4 °C**, and the hot zone stays red at the top of the model.
-5. Outdoor case from 5.2 with **Fan on**, airflow 0: sized fan about **241 m³/h** (basic 211),
-   top 50.0 °C, PASS, with the note that a filter fan lowers the IP rating. With **sunshield 0.2**: about **142 m³/h** (basic 113).
-6. Change the outlet to **Roof** and then **Side top**. The stream follows the new outlet. The
-   numbers do not change, because the model assumes the outlet is high and away from the inlet.
+5. Outdoor case from 5.2 with **Fan on**, airflow 0: sized airflow about **241 m³/h**, or 2 × 121 m³/h (basic 211),
+   top 50.0 °C, PASS, with the note that a filter fan lowers the IP rating. With **sunshield 0.2**: about **142 m³/h**, or 2 × 71 m³/h (basic 113).
+6. Change the arrangement to **Front, high** and then **Roof**. There is now one fan, low on the
+   front, carrying the full 551 m³/h, and the stream follows the new filter. The total does not
+   change, because the model assumes the air goes in low and leaves high in every arrangement.
+7. With **Both sides** selected, set the installation to *5 Middle of suite, free-standing*. A warning appears:
+   the side panels are against the neighbours, so the fans and filters there cannot breathe.
 
 ### 5.4 Command line (optional)
 
@@ -208,5 +214,9 @@ JSON that **Copy inputs** produces is the same parameter set.
 - The on-model picture is an animated estimate built on the same numbers. It is not CFD: it does
   not model internal partitions, device placement, short-circuiting between inlet and outlet, or
   the duct losses through the filters.
+- With fans on both sides, the model assumes the two fans are equal and in parallel, so each
+  takes half the airflow. Keep the fans and filters on the same side well apart vertically (as in
+  your side-panel cut-outs) so the hot exhaust is not drawn back into the fan. Check that the
+  equipment layout does not block the cross-flow from the side fans.
 - Filter-fan airflow is free-blowing. Select the fan on its curve with the filter fitted, and check
   that the IP rating it leaves meets the specification.
