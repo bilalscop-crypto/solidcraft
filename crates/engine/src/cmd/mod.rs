@@ -340,6 +340,7 @@ mod surface_morph;
 mod surface_offset_curve;
 mod tab_layouts;
 mod tab_views;
+mod thermal;
 mod view_dxf;
 mod view_navigation;
 mod view_pick;
@@ -742,6 +743,7 @@ fn gather_command_specs() -> Vec<&'static CommandSpec> {
     v.extend(material_properties::COMMANDS.iter());
     v.extend(libraries::COMMANDS.iter());
     v.extend(section::COMMANDS.iter());
+    v.extend(thermal::COMMANDS.iter());
     v.extend(view_navigation::COMMANDS.iter());
     v.extend(tab_layouts::COMMANDS.iter());
     v.extend(tab_views::COMMANDS.iter());

@@ -1,0 +1,50 @@
+# Personal fork build (Enclosure Thermal tab): a portable Windows zip of any branch, on GitHub's
+# own runners. Actions > Fork Windows build > Run workflow, or a push to enclosure-thermal.
+# Unsigned. The version carries -test+<sha>, so the in-app updater treats it as a development
+# build and never replaces it with an upstream release.
+name: Fork Windows build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [enclosure-thermal]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  windows:
+    if: github.repository_owner != 'tangency-labs'
+    runs-on: windows-2025
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@1.99.1
+        with:
+          targets: x86_64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          key: fork-windows-x64
+      - name: Version
+        shell: bash
+        run: |
+          v=$(grep -m1 '^version' Cargo.toml | sed -E 's/.*"(.*)".*/\1/')
+          echo "SOLIDCRAFT_VERSION=${v}-test+${GITHUB_SHA::8}" >> "$GITHUB_ENV"
+      - name: Thermal unit tests
+        run: cargo test -p solidcraft-thermal
+      - name: Build and package (portable zip)
+        shell: pwsh
+        run: ./packaging/windows/package.ps1 -Arch x64 -PortableOnly
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: solidcraft-enclosure-thermal-windows-portable
+          path: dist/release/*-portable.zip
+          retention-days: 30
+          compression-level: 0
+          if-no-files-found: error

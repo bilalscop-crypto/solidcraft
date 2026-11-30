@@ -427,6 +427,7 @@ mod status_bar;
 mod sweep_dialog_tests;
 pub(crate) mod test_boat;
 pub mod theme;
+pub mod thermal_panel;
 pub use solidcraft_ui_kit::theme_files;
 #[cfg(test)]
 mod theme_files_tests;
@@ -940,6 +941,8 @@ pub struct SolveApp {
     pub design_report: Option<design_report::DesignReport>,
     /// The Bill of Materials window, when open.
     pub bom: Option<bom_panel::BomPanel>,
+    /// The Enclosure Thermal panel and its inputs (kept for the session).
+    pub thermal: Option<thermal_panel::ThermalPanel>,
     material_card_review: Option<material_card_review::ReviewWindow>,
     /// Context menus, rename box and Properties window.
     pub menu: context_menu::MenuState,
@@ -1389,6 +1392,7 @@ impl SolveApp {
             sketch_report: None,
             design_report: None,
             bom: None,
+            thermal: None,
             material_card_review: None,
             menu: context_menu::MenuState::default(),
             gesture: mouse_gesture::State::default(),
@@ -3437,6 +3441,10 @@ impl SolveApp {
         }
         if id == "document.inspect" {
             design_report::open(self);
+            return;
+        }
+        if id == "thermal.enclosure" {
+            thermal_panel::open(self);
             return;
         }
         if id == "assembly.bom" {

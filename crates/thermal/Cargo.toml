@@ -1,0 +1,14 @@
+[package]
+name = "solidcraft-thermal"
+description = "Enclosure temperature-rise estimate: effective cooling area (IEC TR 60890 surface factors), internal losses, clear-sky solar gain over a design day, filter fan, heat exchanger, cooling unit and anti-condensation heater sizing"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+schemars = { workspace = true }
+
+[lints]
+workspace = true

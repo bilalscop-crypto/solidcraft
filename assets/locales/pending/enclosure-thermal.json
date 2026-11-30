@@ -1,0 +1,6 @@
+{
+  "en": {
+    "cmd.thermal_enclosure": "Enclosure Thermal",
+    "help.thermal.enclosure": "Estimates the temperature rise inside a switchboard or control enclosure, indoors or outdoors in the sun, and sizes a filter fan, heat exchanger, cooling unit or anti-condensation heater. Uses the IEC TR 60890 effective-surface method and the AS/NZS IEC 61439.1 service conditions."
+  }
+}
