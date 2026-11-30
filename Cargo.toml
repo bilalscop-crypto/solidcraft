@@ -51,6 +51,7 @@ solidcraft-look = { path = "crates/look" }
 solidcraft-ui-registry = { path = "crates/ui-registry" }
 solidcraft-color = { path = "crates/color" }
 solidcraft-display-units = { path = "crates/display-units" }
+solidcraft-thermal = { path = "crates/thermal" }
 solidcraft-ui-text = { path = "crates/ui-text" }
 solidcraft-ui-text-macros = { path = "crates/ui-text-macros" }
 solidcraft-theme = { path = "crates/theme" }

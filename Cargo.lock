@@ -6341,6 +6341,7 @@ dependencies = [
  "solidcraft-profile",
  "solidcraft-render",
  "solidcraft-sketch",
+ "solidcraft-thermal",
  "solidcraft-ui-text",
  "solidcraft-viewport",
  "solidcraft-views",
@@ -6523,9 +6524,9 @@ dependencies = [
 name = "solidcraft-look"
 version = "0.52.0"
 dependencies = [
- "solidcraft-color",
  "egui",
  "log",
+ "solidcraft-color",
  "solidcraft-theme",
  "solidcraft-ui-kit",
  "tiny-skia",
@@ -6665,6 +6666,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "solidcraft-thermal"
+version = "0.52.0"
+dependencies = [
+ "schemars",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "solidcraft-ui-egui"
 version = "0.52.0"
 dependencies = [
@@ -6701,6 +6711,7 @@ dependencies = [
  "solidcraft-panel-layout",
  "solidcraft-space-mouse",
  "solidcraft-theme",
+ "solidcraft-thermal",
  "solidcraft-ui-kit",
  "solidcraft-ui-registry",
  "solidcraft-ui-text",
