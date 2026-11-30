@@ -36,7 +36,8 @@ it, or put it in a tab group. Close it with its ✕. Your inputs are kept until 
 
 | Area | What it does |
 |---|---|
-| Status line | **PASS** (natural cooling is enough) or **COOLING NEEDED**, with the top-of-enclosure temperature against your limit. |
+| Status line | **PASS** (natural cooling is enough) or **COOLING NEEDED**, with the top-of-enclosure temperature against your limit. With the fan on, a second line shows **WITH FAN**: the airflow, the new top temperature and how much the fan took off. |
+| Fan and display buttons | **Fan off / Fan on** switches the filter fan. The picture cools down to the fan case over about a second, so you see what the fan does. **Show on model** draws the heat and airflow on the enclosure in the 3D view. **Airflow** shows or hides the moving air. |
 | View buttons | **Surface** shows the outside surface temperature of each face. **Inside air** takes the door off and shows the air temperature by height, with convection rising (faster when the rise is bigger). **⟳ Spin** turns the model; drag the picture to turn it by hand. |
 | Outdoor only | **▶ Play day** runs the sun from dawn to dusk at about one hour per second. **Worst hour** jumps to the hour with the most solar gain. The slider sets the solar time. |
 | Heat map | Colours run blue (ambient) to red (hottest), with the internal limit marked on the scale in red. Each visible face shows its name and mid-height temperature. Outdoors, the sun and animated rays show which faces it lights. |
@@ -44,9 +45,34 @@ it, or put it in a tab group. Close it with its ✕. Your inputs are kept until 
 | Enclosure | H, W and D in mm. **Use model size** takes them from the bounding box of the bodies in the open design (Z = height, X = width, Y = depth). Also sets the installation type (IEC TR 60890 types 1 to 7), the material (k value) and the distribution factor c. |
 | Heat losses | One line per item: quantity, loss per item at rated current (W), load (operating current over rated, 0 to 1), and **I²** for losses that rise with the square of current (breakers, contactors, busbars, cables). Leave I² off for VSDs, PSUs and PLCs. |
 | Ambient and limits | Design max, 24 h average and night minimum ambient, night RH, altitude, internal limit, heater setpoint, condensation margin and idle losses. The **AS/NZS IEC 61439.1 normal service** button sets 40 °C max and 35 °C average. |
+| Ventilation (filter fan) | **Filter fan on**, the **airflow** (0 sizes it for you: the airflow that brings the top of the enclosure down to the limit) and the **outlet** position (front top, roof, back top or side top). The inlet is always low on the front. |
 | Outdoor sun | Latitude (SEQ is about −27.5), design day (355 is 21 December), the compass bearing the door faces (N/E/S/W buttons), finish absorptance (with presets), sunshield transmission, clear-sky scale, ground albedo and outside film coefficient. |
-| Results | Effective area, k·Ae, losses, solar gain at the worst hour, mean, top and bottom internal temperatures, excess heat, fan airflow, heat exchanger, cooling unit and heater sizes, recommendation, warnings and notes. **Faces** lists the per-face areas, factors, irradiance and surface temperatures. |
+| Results | Effective area, k·Ae, losses, solar gain at the worst hour, mean, top and bottom internal temperatures, excess heat, fan airflow, heat exchanger, cooling unit and heater sizes, recommendation, warnings and notes. With the fan on, it adds the fan case: airflow (sized or entered), top, mid and bottom temperatures with the fan, outlet air temperature, how far the top dropped, air changes per hour, and PASS or FAIL. **Faces** lists the per-face areas, factors, irradiance and surface temperatures. |
 | Report | **Copy calculation sheet** copies a plain-text calculation for your design report. **Copy inputs (JSON)** saves the inputs as a record. **Load inputs** reads them back. **Reset to example** restores the defaults. |
+
+## 3a. Heat and airflow on the model (3D view)
+
+With the tab open and **Show on model** on, the enclosure in the 3D view is drawn as a heat map.
+This is display only: the design is not changed, and **Show on model** off removes it.
+
+- **Where it draws.** It uses the bounding box of the bodies in the design, so model the
+  enclosure (or import it) and it is coloured in place. With no bodies, it draws a box of the H, W
+  and D you entered at the origin. Z is up, and the front (door) is the −Y face.
+- **Colours.** Each face is coloured by its outside surface temperature at each height, from blue
+  (ambient) to red. The scale is fixed to the fan-off case, so switching the fan on visibly cools
+  the picture. The legend in the top-right corner of the view marks the internal limit in red.
+- **Hot zones.** Any zone over the internal limit has a pulsing red outline. The hottest of them
+  gets a red ring and a "Hot spot" label with its temperature.
+- **Air, fan off.** Warm air rises from the equipment and collects under the roof (natural
+  convection). The plume is stronger when the rise is bigger.
+- **Air, fan on.** A fan symbol turns at the inlet (low on the front) and at the outlet you chose.
+  The air stream runs from the inlet, through the enclosure, to the outlet. The top zone cools from
+  red towards the limit as the fan comes in. The caption shows the top temperature with the fan
+  and how much it dropped.
+- **Outdoors.** The sun position and the hour follow the tab, so **▶ Play day** also plays on the
+  model.
+
+Orbit and zoom the view as usual; the overlay follows the model.
 
 ## 4. Method and references
 
@@ -59,6 +85,7 @@ it, or put it in a tab group. Close it with its ✕. Your inputs are kept until 
 | Solar gain | Sol-air method: `Qs = Σ k·Ae,i·α·G_i / h_o` | `G_i` comes from a clear-sky model (Meinel) and the sun's position at your latitude and design day, using each face's compass orientation. Diffuse sky and ground reflection are included. |
 | Vertical distribution | Mid-height `ΔT0.5`, top `c·ΔT0.5`, bottom `(2−c)·ΔT0.5` | Take c from IEC TR 60890 for the enclosure. The 1.3 default is an assumption. |
 | Filter fan | `V = f·(P + Qs − k·Ae·(Tlim − Ta)) / (Tlim − Ta)` m³/h, with f = 3.1 m³K/Wh at sea level and an altitude correction | Industry practice (enclosure and fan manufacturers' sizing). This is free-blowing airflow: allow for the filter's back pressure. |
+| Fan case (picture and results) | Air capacity `Ca = V/f` W/K in parallel with the shell `k·Ae`. Mixed rise `ΔTm = (P + Qs)/(Ca + k·Ae)`. Share of the heat the air takes: `w = Ca/(Ca + k·Ae)`. Top `ΔTm·(1 + (c−1)(1−w))`, bottom `ΔTm·(0.25w + (2−c)(1−w))`. A sized fan is the airflow that puts the top at the limit (found by bisection). | Mixing model built on the IEC TR 60890 distribution: with no fan it gives the natural profile, and with a strong fan the air leaves at about the top temperature. It sizes slightly above the basic formula because it keeps some stratification. It is an engineering estimate, not a CFD result. |
 | Heat exchanger | `q = excess / (Tlim − Ta)` W/K | Air-to-air units keep the enclosure's IP rating, which is usually preferred outdoors. |
 | Cooling unit | `Qc = P + Qs − k·Ae·(Tlim − Ta)` | Also covers a limit below ambient. Select the next standard size up. |
 | Heater | `max(k·Ae·(Tset − Tmin), k·Ae·margin) − Pidle`, + 15 % | Frost case and anti-condensation case. Dew point by the Magnus formula. |
@@ -126,7 +153,32 @@ Animation checks:
 4. Set the door to **E**. The worst hour moves to the morning and the solar gain drops.
 5. Press **sunshield 0.2**. Solar gain falls to about **79 W**, the top to about **66.6 °C**, and the fan to about **113 m³/h**.
 
-### 5.3 Command line (optional)
+### 5.3 Fan and on-model check
+
+Use the indoor case from 5.1 (limit 40 °C, ambient 35 °C).
+
+1. Open a design with the enclosure modelled, or an empty design. Turn on **Show on model**. The
+   enclosure in the 3D view turns red at the top, with pulsing outlines and a "Hot spot 76 °C"
+   label. The warm-air plume rises to the roof.
+2. Press **Fan on** (airflow 0, outlet front top). The picture cools over about a second, and the
+   air stream runs from the low front inlet to the high outlet. Expected:
+
+| Result | Expected |
+|---|---|
+| Fan case airflow | **551 m³/h (sized)**, about 5 % above the basic **523 m³/h** |
+| With fan: top / mid / bottom | **40.0 / 38.3 / 36.5 °C** |
+| Top reduced by the fan | **36.4 K** |
+| Air changes | about **574 per hour** (0.96 m³ enclosure) |
+| Fan case | **PASS** |
+
+3. Set the airflow to **523** (the basic formula). The top is **40.2 °C**, FAIL, with a warning that the fan is just short. This is the stratification margin the basic formula leaves out.
+4. Set the airflow to **300**. The top is **43.4 °C**, and the hot zone stays red at the top of the model.
+5. Outdoor case from 5.2 with **Fan on**, airflow 0: sized fan about **241 m³/h** (basic 211),
+   top 50.0 °C, PASS, with the note that a filter fan lowers the IP rating. With **sunshield 0.2**: about **142 m³/h** (basic 113).
+6. Change the outlet to **Roof** and then **Side top**. The stream follows the new outlet. The
+   numbers do not change, because the model assumes the outlet is high and away from the inlet.
+
+### 5.4 Command line (optional)
 
 The same calculation runs headless, which is useful for checking a result or for a batch of
 enclosures:
@@ -153,5 +205,8 @@ JSON that **Copy inputs** produces is the same parameter set.
 - The clear-sky model and the absorptance, sunshield and h_o values are typical figures. Confirm
   the design ambient, solar irradiance and any sunshield requirement against the project
   specification (for example, the client's standards for outdoor switchboards).
+- The on-model picture is an animated estimate built on the same numbers. It is not CFD: it does
+  not model internal partitions, device placement, short-circuiting between inlet and outlet, or
+  the duct losses through the filters.
 - Filter-fan airflow is free-blowing. Select the fan on its curve with the filter fitted, and check
   that the IP rating it leaves meets the specification.

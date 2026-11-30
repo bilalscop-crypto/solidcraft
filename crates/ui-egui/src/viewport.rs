@@ -10642,6 +10642,7 @@ fn show_view(app: &mut SolveApp, ui: &mut egui::Ui) {
     crate::drag_snap::show(app, &painter, &proj);
     crate::sketch_line_arc::paint_mode(app, ui, &painter, &proj);
     crate::design_properties::overlay(app, &painter, &proj);
+    crate::thermal_panel::viewport_overlay(app, &painter, &proj);
     crate::sketch_dims::show(app, ui, &proj);
     if !card {
         crate::select_other::show(app, ui.ctx());

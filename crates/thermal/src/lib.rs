@@ -335,6 +335,127 @@ pub struct Inputs {
     pub solar: Solar,
     /// IEC TR 60890 temperature distribution factor c (top over mid-height rise), 1 to 2.
     pub distribution_c: f64,
+    /// A filter fan, on or off, and where the air leaves.
+    pub ventilation: Ventilation,
+}
+
+/// Where a filter fan's air leaves the enclosure. The air comes in low on the front (inlet
+/// grille, or the fan blowing in) and leaves high.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Outlet {
+    /// Exhaust grille high on the front (door).
+    #[default]
+    FrontTop,
+    /// Roof vent or roof fan.
+    Roof,
+    /// High on the back.
+    BackTop,
+    /// High on the right side.
+    SideTop,
+}
+
+impl Outlet {
+    pub const ALL: [Outlet; 4] = [Outlet::FrontTop, Outlet::Roof, Outlet::BackTop, Outlet::SideTop];
+    pub fn label(self) -> &'static str {
+        match self {
+            Outlet::FrontTop => "Front, high (exhaust grille)",
+            Outlet::Roof => "Roof",
+            Outlet::BackTop => "Back, high",
+            Outlet::SideTop => "Right side, high",
+        }
+    }
+    pub fn face(self) -> Face {
+        match self {
+            Outlet::FrontTop => Face::Front,
+            Outlet::Roof => Face::Top,
+            Outlet::BackTop => Face::Back,
+            Outlet::SideTop => Face::Right,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct Ventilation {
+    /// Run the fan case.
+    pub fan_on: bool,
+    /// Fan volume flow with the filters fitted, m³/h; 0 uses the required airflow.
+    pub airflow_m3_h: f64,
+    pub outlet: Outlet,
+}
+
+impl Default for Ventilation {
+    fn default() -> Self {
+        Self { fan_on: false, airflow_m3_h: 0.0, outlet: Outlet::FrontTop }
+    }
+}
+
+/// Inside air rise above ambient at the bottom, mid-height and top, K, for total heat `p` W,
+/// shell conductance `ka` W/K and distribution factor `c`; with a fan of `airflow` m³/h
+/// (`f` m³K/Wh), forced flow from a low inlet to a high outlet.
+///
+/// Natural: mid `P/kA`, top `c·P/kA`, bottom `(2−c)·P/kA` (IEC TR 60890 pattern).
+/// Fan: the mixed rise is `P / (V/f + kA)` (the assumption of the basic filter-fan formula).
+/// The share of the heat the air carries, `w = (V/f) / (V/f + kA)`, sets how much of the
+/// natural stratification is left: top `ΔT·(1 + (c−1)(1−w))`, bottom `ΔT·(w/4 + (2−c)(1−w))`
+/// (fresh air low, outlet high). With no airflow this is the natural profile; it only falls as
+/// the airflow rises.
+pub fn profile(p: f64, ka: f64, c: f64, airflow: Option<(f64, f64)>) -> [f64; 3] {
+    if !(ka > 0.0) {
+        return [0.0; 3];
+    }
+    let air = airflow.filter(|(v, f)| *v > 0.0 && *f > 0.0).map_or(0.0, |(v, f)| v / f);
+    let mixed = p / (air + ka);
+    let w = air / (air + ka);
+    let top = mixed * (1.0 + (c - 1.0) * (1.0 - w));
+    let bottom = mixed * (0.25 * w + (2.0 - c) * (1.0 - w));
+    [bottom, (bottom + top) / 2.0, top]
+}
+
+/// The airflow that brings the top down to `allow` K above ambient with [`profile`], m³/h
+/// (`None` when the limit is at or below ambient).
+pub fn airflow_for_top(p: f64, ka: f64, c: f64, f: f64, allow: f64) -> Option<f64> {
+    if !(allow > 0.5) || !(ka > 0.0) || !(f > 0.0) {
+        return None;
+    }
+    if profile(p, ka, c, None)[2] <= allow {
+        return Some(0.0);
+    }
+    let (mut lo, mut hi) = (0.0_f64, 1.0_f64);
+    while profile(p, ka, c, Some((hi, f)))[2] > allow {
+        hi *= 2.0;
+        if hi > 1.0e7 {
+            return None;
+        }
+    }
+    for _ in 0..60 {
+        let mid = (lo + hi) / 2.0;
+        if profile(p, ka, c, Some((mid, f)))[2] > allow { lo = mid } else { hi = mid }
+    }
+    Some(hi)
+}
+
+/// The fan case at the worst hour.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct FanCase {
+    /// Airflow used, m³/h.
+    pub airflow_m3_h: f64,
+    /// Whether the airflow is the required one (none was entered): the airflow that brings the
+    /// top to the limit with the stratification the fan leaves.
+    pub sized: bool,
+    /// Heat the air carries per kelvin, W/K (`V/f`).
+    pub air_w_k: f64,
+    pub t_bottom_c: f64,
+    pub t_mean_c: f64,
+    pub t_top_c: f64,
+    /// Outlet air temperature, °C (the top).
+    pub t_outlet_c: f64,
+    /// How much the fan lowers the top, K.
+    pub top_reduction_k: f64,
+    pub passes: bool,
+    /// Air changes per hour of the enclosure's volume.
+    pub air_changes_per_hour: f64,
 }
 
 impl Default for Inputs {
@@ -354,6 +475,7 @@ impl Default for Inputs {
             environment: Environment::default(),
             solar: Solar::default(),
             distribution_c: 1.3,
+            ventilation: Ventilation::default(),
         }
     }
 }
@@ -383,6 +505,8 @@ pub struct HourResult {
     pub solar_gain_w: f64,
     pub t_mean_c: f64,
     pub t_top_c: f64,
+    /// Top with the fan running, °C (`None` without the fan case).
+    pub t_top_fan_c: Option<f64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -418,6 +542,8 @@ pub struct Results {
     /// Anti-condensation / frost heater, W (margin included).
     pub heater_w: f64,
     pub recommendation: String,
+    /// With the fan running (`ventilation.fan_on`), at the worst hour.
+    pub fan_case: Option<FanCase>,
     pub hours: Vec<HourResult>,
     pub warnings: Vec<String>,
     pub notes: Vec<String>,
@@ -466,6 +592,7 @@ impl Inputs {
         finite_in("ground_albedo", s.ground_albedo, 0.0, 1.0)?;
         finite_in("h_outside", s.h_outside, 5.0, 100.0)?;
         finite_in("distribution_c", self.distribution_c, 1.0, 2.0)?;
+        finite_in("airflow_m3_h", self.ventilation.airflow_m3_h, 0.0, 100_000.0)?;
         Ok(())
     }
 
@@ -573,7 +700,7 @@ pub fn calculate(inputs: &Inputs) -> Result<Results, String> {
     let solar_of = |irr: &[f64; 6]| -> f64 { faces.iter().zip(irr).map(|(f, g)| k * f.effective_m2 * alpha * g / h_o).sum() };
 
     // The design day, quarter-hourly; indoors one steady state.
-    let mut hours = Vec::new();
+    let mut hours: Vec<HourResult> = Vec::new();
     let steps: Vec<f64> = if inputs.solar.outdoor { (16..=80).map(|q| f64::from(q) * 0.25).collect() } else { vec![12.0] };
     for hour in steps {
         let (irr, alt, bearing) = face_irradiance(inputs, hour);
@@ -587,6 +714,7 @@ pub fn calculate(inputs: &Inputs) -> Result<Results, String> {
             solar_gain_w: round(gain, 1),
             t_mean_c: round(env.t_max + dt, 2),
             t_top_c: round(env.t_max + c * dt, 2),
+            t_top_fan_c: None,
         });
     }
     let worst = hours.iter().cloned().max_by(|a, b| a.solar_gain_w.total_cmp(&b.solar_gain_w)).ok_or("no design hours")?;
@@ -616,12 +744,45 @@ pub fn calculate(inputs: &Inputs) -> Result<Results, String> {
     let condensation = conductance * env.condensation_margin_k;
     let heater = ((frost.max(condensation)) - env.idle_loss_w).max(0.0) * HEATER_MARGIN;
 
+    // The fan case: the airflow entered, or the required one.
+    let vent = &inputs.ventilation;
+    let fan_airflow = if !vent.fan_on {
+        None
+    } else if vent.airflow_m3_h > 0.0 {
+        Some((vent.airflow_m3_h, false))
+    } else {
+        airflow_for_top(total, conductance, c, factor, allow).filter(|v| *v > 0.0).map(|v| (v, true))
+    };
+    let fan_case = fan_airflow.map(|(v, sized)| {
+        let [b, m, t] = profile(total, conductance, c, Some((v, factor)));
+        let volume = inputs.height_mm * inputs.width_mm * inputs.depth_mm / 1.0e9;
+        FanCase {
+            airflow_m3_h: round(v, 1),
+            sized,
+            air_w_k: round(v / factor, 2),
+            t_bottom_c: round(env.t_max + b, 2),
+            t_mean_c: round(env.t_max + m, 2),
+            t_top_c: round(env.t_max + t, 2),
+            t_outlet_c: round(env.t_max + t, 2),
+            top_reduction_k: round(t_top - (env.t_max + t), 2),
+            passes: env.t_max + t <= limit + 1e-6,
+            air_changes_per_hour: round(if volume > 0.0 { v / volume } else { 0.0 }, 0),
+        }
+    });
+    if let Some((v, _)) = fan_airflow {
+        for h in &mut hours {
+            let p = internal + h.solar_gain_w;
+            h.t_top_fan_c = Some(round(env.t_max + profile(p, conductance, c, Some((v, factor)))[2], 2));
+        }
+    }
+
     let mut warnings = Vec::new();
     let mut notes = Vec::new();
     let recommendation = if passive_ok {
         "Natural convection is enough: the top of the enclosure stays under the limit.".to_string()
     } else if excess <= 0.0 {
-        "The mean is under the limit but the top is not: move heat-sensitive devices low, add vents top and bottom, or use a small stirring fan.".to_string()
+        "The mean is under the limit but the top is not: move heat-sensitive devices low, add vents top and bottom, or use a small stirring fan."
+            .to_string()
     } else if let Some(v) = fan {
         if inputs.solar.outdoor {
             format!(
@@ -630,7 +791,9 @@ pub fn calculate(inputs: &Inputs) -> Result<Results, String> {
                 hx.unwrap_or(0.0)
             )
         } else {
-            format!("Active cooling needed: {excess:.0} W excess. Filter fan {v:.0} m³/h (free-blowing; allow for the filter's back pressure), or a cooling unit of {cooling:.0} W.")
+            format!(
+                "Active cooling needed: {excess:.0} W excess. Filter fan {v:.0} m³/h (free-blowing; allow for the filter's back pressure), or a cooling unit of {cooling:.0} W."
+            )
         }
     } else {
         format!("The internal limit is at or below the ambient: a filter fan or heat exchanger can't work. Cooling unit of at least {cooling:.0} W.")
@@ -652,6 +815,17 @@ pub fn calculate(inputs: &Inputs) -> Result<Results, String> {
     }
     if inputs.solar.outdoor && inputs.solar.shield_transmission > 0.6 && solar > 0.2 * internal.max(1.0) {
         warnings.push(format!("Solar gain {solar:.0} W is significant: consider a ventilated sunshield, a white or light finish, or turning the door away from the west."));
+    }
+    if let Some(fc) = &fan_case
+        && !fc.passes
+    {
+        warnings.push(format!(
+            "With the fan at {:.0} m³/h the top is still {:.1} °C, above the {limit:.0} °C limit: a bigger fan, a heat exchanger or a cooling unit.",
+            fc.airflow_m3_h, fc.t_top_c
+        ));
+    }
+    if fan_case.is_some() && inputs.solar.outdoor {
+        notes.push("Filter fans bring outside air and dust in and lower the IP rating; check the rating the fan and filters leave against the specification.".into());
     }
     if heater > 0.0 {
         notes.push(format!(
@@ -687,6 +861,7 @@ pub fn calculate(inputs: &Inputs) -> Result<Results, String> {
         dew_point_c: round(dew, 1),
         heater_w: round(heater, 1),
         recommendation,
+        fan_case,
         hours,
         warnings,
         notes,
@@ -710,9 +885,14 @@ pub fn report(inputs: &Inputs, r: &Results) -> String {
     let _ = writeln!(s, "ENCLOSURE TEMPERATURE-RISE CALCULATION (design estimate)");
     let _ = writeln!(s, "Method: IEC TR 60890 effective surface, heat balance, sol-air solar gain; AS/NZS IEC 61439.1 service conditions");
     let _ = writeln!(s);
-    let _ = writeln!(s, "Enclosure  H {:.0} x W {:.0} x D {:.0} mm, {}", inputs.height_mm, inputs.width_mm, inputs.depth_mm, inputs.installation.label());
+    let _ =
+        writeln!(s, "Enclosure  H {:.0} x W {:.0} x D {:.0} mm, {}", inputs.height_mm, inputs.width_mm, inputs.depth_mm, inputs.installation.label());
     let _ = writeln!(s, "Material   {} -> k = {:.2} W/m2K", inputs.material.label(), r.k);
-    let _ = writeln!(s, "Ambient    max {:.1} C, 24 h avg {:.1} C, min {:.1} C, RH {:.0} %, altitude {:.0} m", e.t_max, e.t_avg24, e.t_min, e.rh_percent, e.altitude_m);
+    let _ = writeln!(
+        s,
+        "Ambient    max {:.1} C, 24 h avg {:.1} C, min {:.1} C, RH {:.0} %, altitude {:.0} m",
+        e.t_max, e.t_avg24, e.t_min, e.rh_percent, e.altitude_m
+    );
     let _ = writeln!(s, "Limit      internal air {:.1} C, c = {:.2}", e.t_internal_limit, inputs.distribution_c);
     if inputs.solar.outdoor {
         let so = &inputs.solar;
@@ -892,6 +1072,41 @@ mod tests {
         let shaded = calculate(&i).unwrap();
         assert!(shaded.solar_gain_w < 0.25 * r.solar_gain_w);
         assert!(shaded.t_top_c < r.t_top_c);
+    }
+
+    #[test]
+    fn required_fan_puts_the_top_at_the_limit() {
+        let mut i = indoor(2000.0, 800.0, 600.0, Installation::FreeStanding, 1000.0);
+        i.environment.t_max = 35.0;
+        i.environment.t_internal_limit = 40.0;
+        i.ventilation.fan_on = true;
+        let r = calculate(&i).unwrap();
+        let fc = r.fan_case.clone().unwrap();
+        assert!(fc.sized);
+        assert!((fc.t_top_c - 40.0).abs() < 0.05, "{fc:?}");
+        // A little more than the basic formula, for the stratification the fan leaves.
+        let basic = r.fan_m3_h.unwrap();
+        assert!(fc.airflow_m3_h > basic && fc.airflow_m3_h < 1.2 * basic, "{} vs {basic}", fc.airflow_m3_h);
+        assert!(fc.passes);
+        assert!(fc.t_bottom_c < fc.t_mean_c && fc.t_mean_c < fc.t_top_c);
+        assert!((fc.top_reduction_k - (r.t_top_c - 40.0)).abs() < 0.05);
+        // Half the airflow: hotter, fails.
+        i.ventilation.airflow_m3_h = fc.airflow_m3_h / 2.0;
+        let half = calculate(&i).unwrap().fan_case.unwrap();
+        assert!(!half.passes && half.t_top_c > 40.0, "{half:?}");
+    }
+
+    #[test]
+    fn a_tiny_fan_never_makes_it_worse() {
+        let n = profile(500.0, 30.0, 1.3, None);
+        assert!((n[1] - 500.0 / 30.0).abs() < 1e-9 && (n[2] - 1.3 * 500.0 / 30.0).abs() < 1e-9);
+        let mut last = n[2];
+        for v in [0.1, 1.0, 10.0, 100.0, 1000.0, 10_000.0] {
+            let top = profile(500.0, 30.0, 1.3, Some((v, 3.1)))[2];
+            assert!(top <= last + 1e-12, "falls with airflow");
+            last = top;
+        }
+        assert!((profile(500.0, 30.0, 1.3, Some((0.001, 3.1)))[2] - n[2]).abs() < 0.01);
     }
 
     #[test]
