@@ -1,0 +1,6 @@
+{
+  "en": {
+    "cmd.electrical_arc_flash": "Arc Flash Boundary",
+    "help.electrical.arc_flash": "Estimates the arc flash incident energy at the working distance, the arc flash boundary and the PPE band for switchgear, an MCC or a switchboard, from the voltage, bolted fault current, protective device clearing times, electrode configuration and enclosure size. Uses IEEE 1584-2018 with your own coefficient file, or the Lee method. A design aid, not a substitute for an arc flash study."
+  }
+}

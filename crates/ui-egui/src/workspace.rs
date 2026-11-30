@@ -713,7 +713,12 @@ pub const SECTIONS: &[Section] = &[
         ids: &["parts.fastener", "parts.library", "parts.resize", "parts.insert", "pulley.insert"],
     },
     Section { tab: "INSERT", panel: "LINKS", promoted: 2, ids: &["component.update_links", "component.break_link"] },
-    Section { tab: "INSPECT", panel: "MEASURE", promoted: 4, ids: &["inspect.measure", "inspect.center_of_mass", "component.properties", "thermal.enclosure"] },
+    Section {
+        tab: "INSPECT",
+        panel: "MEASURE",
+        promoted: 5,
+        ids: &["inspect.measure", "inspect.center_of_mass", "component.properties", "thermal.enclosure", "electrical.arc_flash"],
+    },
     Section { tab: "INSPECT", panel: "SECTION", promoted: 1, ids: &["inspect.section"] },
     Section {
         tab: "INSPECT",

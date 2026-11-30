@@ -20,6 +20,8 @@ macro_rules! planned {
     };
 }
 
+mod arc_flash;
+pub use arc_flash::{default_coefficients_path as arc_flash_default_path, read_coefficients as arc_flash_coefficients};
 mod board_import;
 mod board_layers;
 mod bom;
@@ -692,6 +694,7 @@ fn gather_command_specs() -> Vec<&'static CommandSpec> {
     v.extend(construct_auto::COMMANDS.iter());
     v.extend(plugin::COMMANDS.iter());
     v.extend(plugin_storage::COMMANDS.iter());
+    v.extend(arc_flash::COMMANDS.iter());
     v.extend(construct::COMMANDS.iter());
     v.extend(sheet::COMMANDS.iter());
     v.extend(plastic::COMMANDS.iter());

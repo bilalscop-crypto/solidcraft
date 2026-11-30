@@ -32,6 +32,7 @@ enum Product {
     SketchOptions,
     Bom,
     Thermal,
+    ArcFlash,
     DrawingSheets,
     DrawingInspector,
     Timeline2d,
@@ -49,6 +50,7 @@ impl Product {
         Self::SketchOptions,
         Self::Bom,
         Self::Thermal,
+        Self::ArcFlash,
         Self::DrawingSheets,
         Self::DrawingInspector,
         Self::Timeline2d,
@@ -77,6 +79,7 @@ impl Product {
             Self::Timeline2d => 11,
             Self::PartsLibrary => 12,
             Self::Thermal => 13,
+            Self::ArcFlash => 14,
         }
     }
     fn visible(self, app: &crate::SolveApp) -> bool {
@@ -92,6 +95,7 @@ impl Product {
             Self::SketchOptions => true,
             Self::Bom => crate::bom_panel::available(app),
             Self::Thermal => crate::thermal_panel::available(app),
+            Self::ArcFlash => crate::arc_flash_panel::available(app),
             Self::DrawingSheets => crate::drawing_workspace::sheets_visible(app),
             Self::DrawingInspector => crate::drawing_workspace::inspector_visible(app),
             Self::PartsLibrary => app.preferences.library_open,
@@ -114,8 +118,9 @@ impl Product {
             Self::DrawingInspector => {}
             Self::Bom if !open => app.bom = None,
             Self::Thermal if !open => crate::thermal_panel::close(app),
+            Self::ArcFlash if !open => crate::arc_flash_panel::close(app),
             Self::PartsLibrary => app.preferences.library_open = open,
-            Self::Bom | Self::Thermal | Self::SketchOptions => {}
+            Self::Bom | Self::Thermal | Self::ArcFlash | Self::SketchOptions => {}
         }
     }
 
@@ -131,6 +136,7 @@ impl Product {
             Self::SketchOptions => crate::sketch_palette::INSTANCE_ID,
             Self::Bom => "bom",
             Self::Thermal => "enclosure-thermal",
+            Self::ArcFlash => "arc-flash",
             Self::DrawingSheets => "drawing-sheets",
             Self::DrawingInspector => "drawing-inspector",
             Self::Timeline2d => "timeline-2d",
@@ -149,6 +155,7 @@ impl Product {
             Self::SketchOptions => "solidcraft.sketch_options",
             Self::Bom => "solidcraft.bom",
             Self::Thermal => "solidcraft.enclosure_thermal",
+            Self::ArcFlash => "solidcraft.arc_flash",
             Self::DrawingSheets => "solidcraft.drawing_sheets",
             Self::DrawingInspector => "solidcraft.drawing_inspector",
             Self::Timeline2d => "solidcraft.timeline_2d",
@@ -167,6 +174,7 @@ impl Product {
             Self::SketchOptions => "ui.palette_sketch_options",
             Self::Bom => crate::bom_panel::TITLE_KEY,
             Self::Thermal => crate::thermal_panel::TITLE_KEY,
+            Self::ArcFlash => crate::arc_flash_panel::TITLE_KEY,
             Self::DrawingSheets => "ui.drawing_sheets.title",
             Self::DrawingInspector => "ui.drawing_sheets.settings",
             Self::PartsLibrary => "parts_library.title",
@@ -177,6 +185,7 @@ impl Product {
             Self::SketchOptions => "sketch",
             Self::Bom => "bom",
             Self::Thermal => "render_sun",
+            Self::ArcFlash => "inspect",
             Self::DrawingSheets => "ws_drawing",
             Self::DrawingInspector => "settings",
             Self::PartsLibrary => "folder",
@@ -201,6 +210,7 @@ impl Product {
             Self::SketchOptions => !render && (crate::sketch_palette::editing(app) || crate::sketch_palette::image_tool(app)),
             Self::Bom => crate::bom_panel::available(app),
             Self::Thermal => crate::thermal_panel::available(app),
+            Self::ArcFlash => crate::arc_flash_panel::available(app),
             Self::DrawingSheets => {
                 crate::drawing_workspace::active(app)
                     && !matches!(app.preferences.drawing_sheets_visibility.as_str(), "legacy" | "off")
@@ -217,7 +227,7 @@ impl Product {
             Self::RenderBrowser | Self::RenderLibrary if placement.render_browser_side == "right" => Zone::Right,
             Self::RenderShots | Self::Timeline2d => Zone::Bottom,
             Self::RenderInspector if placement.render_inspector_side != "left" => Zone::Right,
-            Self::SketchOptions | Self::Bom | Self::Thermal => Zone::Right,
+            Self::SketchOptions | Self::Bom | Self::Thermal | Self::ArcFlash => Zone::Right,
             Self::DrawingInspector if placement.drawing_panel_side != "left" => Zone::Right,
             _ => Zone::Left,
         }
@@ -274,7 +284,7 @@ impl Product {
                 ("choose-folder", "parts_library.choose_another", "folder"),
                 ("design-folder", "parts_library.design_folder", "open"),
             ],
-            Self::RenderShots | Self::SketchOptions | Self::Bom | Self::Thermal | Self::DrawingInspector => Vec::new(),
+            Self::RenderShots | Self::SketchOptions | Self::Bom | Self::Thermal | Self::ArcFlash | Self::DrawingInspector => Vec::new(),
         };
         entries.into_iter().map(|(id, key, icon)| HeaderActionSpec { id: ControlId(id.into()), label_key: key.into(), icon: icon.into() }).collect()
     }
@@ -437,7 +447,7 @@ impl Product {
                     })
                     .collect()
             }
-            Self::RenderShots | Self::SketchOptions | Self::Bom | Self::Thermal | Self::DrawingInspector => Vec::new(),
+            Self::RenderShots | Self::SketchOptions | Self::Bom | Self::Thermal | Self::ArcFlash | Self::DrawingInspector => Vec::new(),
         };
         presentation
     }
@@ -463,7 +473,7 @@ impl PanelVisibilitySnapshot {
 
     pub(crate) fn restore(self, app: &mut crate::SolveApp) {
         for (product, visible) in Product::ALL.iter().copied().zip(self.0) {
-            if !matches!(product, Product::Bom | Product::Thermal | Product::SketchOptions | Product::RenderLibrary) {
+            if !matches!(product, Product::Bom | Product::Thermal | Product::ArcFlash | Product::SketchOptions | Product::RenderLibrary) {
                 product.set_visible(app, visible);
             }
         }
@@ -503,6 +513,7 @@ struct ProductionSnapshot {
     image_tool_shown: bool,
     bom_focus_attempt: Option<(u64, LogicalRect)>,
     thermal_focus_attempt: Option<(u64, LogicalRect)>,
+    arc_flash_focus_attempt: Option<(u64, LogicalRect)>,
     panel_addition_attempts: [Option<(u64, LogicalRect)>; Product::ALL.len()],
     visible: [bool; Product::ALL.len()],
     visibility: [Option<VisibilityIntent>; Product::ALL.len()],
@@ -535,6 +546,7 @@ impl ProductionState {
             image_tool_shown: false,
             bom_focus_attempt: None,
             thermal_focus_attempt: None,
+            arc_flash_focus_attempt: None,
             visibility: Default::default(),
             panels: Product::all_map(|product| PanelSnapshot {
                 product,
@@ -664,6 +676,7 @@ pub(crate) fn refresh_production(app: &crate::SolveApp) -> PanelResult<()> {
         snapshot.sketch_placement_attempt = None;
         snapshot.bom_focus_attempt = None;
         snapshot.thermal_focus_attempt = None;
+        snapshot.arc_flash_focus_attempt = None;
         for panel in &mut snapshot.panels {
             panel.extent = None;
         }
@@ -672,7 +685,7 @@ pub(crate) fn refresh_production(app: &crate::SolveApp) -> PanelResult<()> {
     // Keep an explicit view-toggle edge pending while its content context is
     // unavailable. Ordinary workspace changes do not create a new toggle edge.
     for product in Product::ALL.iter().copied() {
-        if matches!(product, Product::Bom | Product::Thermal) {
+        if matches!(product, Product::Bom | Product::Thermal | Product::ArcFlash) {
             continue;
         }
         let visible = product.visible(app);
@@ -757,7 +770,7 @@ pub(crate) fn drain_production_actions(app: &mut crate::SolveApp) -> PanelResult
             }
             Product::Browser => crate::browser::menu_action(app, &action.action.0).map_err(|reason| error(Rule::Availability, reason))?,
             Product::PartsLibrary => crate::parts_library::header_action(app, &action.action.0),
-            Product::RenderShots | Product::SketchOptions | Product::Bom | Product::Thermal | Product::DrawingInspector => {}
+            Product::RenderShots | Product::SketchOptions | Product::Bom | Product::Thermal | Product::ArcFlash | Product::DrawingInspector => {}
         }
     }
     Ok(())
@@ -919,7 +932,7 @@ pub(crate) fn sync_production_visibility(app: &mut crate::SolveApp) -> PanelResu
     let addition = app.universal_panel_frame().map(|frame| (revision, frame.layout.capacity));
     let mut adding = None;
     for product in Product::ALL.iter().copied() {
-        if matches!(product, Product::Bom | Product::Thermal) {
+        if matches!(product, Product::Bom | Product::Thermal | Product::ArcFlash) {
             continue;
         }
         let visible = product.visible(app);
@@ -1034,7 +1047,8 @@ pub(crate) fn sync_production_visibility(app: &mut crate::SolveApp) -> PanelResu
     }
     sync_sketch_options(app)?;
     sync_bom(app)?;
-    sync_thermal(app)
+    sync_thermal(app)?;
+    sync_arc_flash(app)
 }
 
 fn sync_bom(app: &mut crate::SolveApp) -> PanelResult<()> {
@@ -1097,7 +1111,8 @@ fn sync_thermal(app: &mut crate::SolveApp) -> PanelResult<()> {
     } else if let Some(attempt) = app.universal_panel_frame().map(|frame| (revision, frame.layout.capacity))
         && Some(attempt) != snapshot.thermal_focus_attempt
     {
-        let mutation = if layout.instance(&id).is_ok() { Mutation::Focus { instance: id } } else { open_beside(integration, layout, id, Product::Thermal)? };
+        let mutation =
+            if layout.instance(&id).is_ok() { Mutation::Focus { instance: id } } else { open_beside(integration, layout, id, Product::Thermal)? };
         mutations.push(mutation);
         snapshot.thermal_focus_attempt = Some(attempt);
         focused = true;
@@ -1108,6 +1123,40 @@ fn sync_thermal(app: &mut crate::SolveApp) -> PanelResult<()> {
     }
     if focused {
         crate::thermal_panel::set_focus_pending(app, false);
+    }
+    Ok(())
+}
+
+/// The Arc Flash panel opens and comes to the front as the BOM does.
+fn sync_arc_flash(app: &mut crate::SolveApp) -> PanelResult<()> {
+    if !crate::arc_flash_panel::focus_pending(app) {
+        return Ok(());
+    }
+    let Some(integration) = app.panel_runtime.as_ref() else { return Ok(()) };
+    let Some(state) = integration.production.clone() else { return Ok(()) };
+    let mut snapshot = state.0.try_borrow_mut().map_err(|_| error(Rule::Lifecycle, "arc flash focus is borrowed"))?;
+    let layout = integration.runtime().layout().layout();
+    let revision = integration.runtime().layout().inspect().revision;
+    let id = InstanceId::new(Product::ArcFlash.id())?;
+    let mut mutations = Vec::new();
+    let mut focused = false;
+    if layout.containing(&id).is_ok_and(|section| !section.collapsed && section.active == id) {
+        focused = true;
+    } else if let Some(attempt) = app.universal_panel_frame().map(|frame| (revision, frame.layout.capacity))
+        && Some(attempt) != snapshot.arc_flash_focus_attempt
+    {
+        let mutation =
+            if layout.instance(&id).is_ok() { Mutation::Focus { instance: id } } else { open_beside(integration, layout, id, Product::ArcFlash)? };
+        mutations.push(mutation);
+        snapshot.arc_flash_focus_attempt = Some(attempt);
+        focused = true;
+    }
+    drop(snapshot);
+    if !mutations.is_empty() {
+        app.dispatch_panel_layout(LayoutAction::Apply { expected_revision: Some(revision), mutations })?;
+    }
+    if focused {
+        crate::arc_flash_panel::set_focus_pending(app, false);
     }
     Ok(())
 }
@@ -1317,7 +1366,7 @@ fn registry() -> PanelResult<PanelRegistry> {
         let history = product == Product::History;
         let assistant = product == Product::Assistant;
         let sketch = product == Product::SketchOptions;
-        let bom = matches!(product, Product::Bom | Product::Thermal);
+        let bom = matches!(product, Product::Bom | Product::Thermal | Product::ArcFlash);
         let library = product == Product::PartsLibrary;
         let mut allowed_zones = [Zone::Left, Zone::Right, Zone::Floating].into_iter().collect::<std::collections::BTreeSet<_>>();
         let shots = product == Product::RenderShots;
@@ -1337,14 +1386,19 @@ fn registry() -> PanelResult<PanelRegistry> {
             allowed_zones,
             default_zone: match product {
                 Product::History | Product::RenderShots | Product::Timeline2d => Zone::Bottom,
-                Product::RenderInspector | Product::SketchOptions | Product::Bom | Product::Thermal | Product::DrawingInspector => Zone::Right,
+                Product::RenderInspector
+                | Product::SketchOptions
+                | Product::Bom
+                | Product::Thermal
+                | Product::ArcFlash
+                | Product::DrawingInspector => Zone::Right,
                 _ => Zone::Left,
             },
             min_size: Size {
                 width: if history { crate::ui_kit::history_width(false) } else { 240.0 },
                 height: match product {
                     Product::RenderLibrary => 180.0,
-                    Product::Bom | Product::Thermal => 200.0,
+                    Product::Bom | Product::Thermal | Product::ArcFlash => 200.0,
                     Product::PartsLibrary => 180.0,
                     Product::SketchOptions => 150.0,
                     Product::RenderInspector => 160.0,
@@ -1403,7 +1457,7 @@ fn default_layout(app: &crate::SolveApp, placement: &crate::prefs::Prefs, worksp
     let share = if (0.05..=0.95).contains(&share) { share } else { 0.5 };
     for product in Product::ALL.iter().copied() {
         let id = InstanceId::new(product.id())?;
-        let requested_open = !matches!(product, Product::Bom | Product::Thermal) && product.visible(app);
+        let requested_open = !matches!(product, Product::Bom | Product::Thermal | Product::ArcFlash) && product.visible(app);
         let kind = PanelKind::new(product.kind())?;
         let spec = registry.get(&kind)?;
         let zone = product.default_zone(placement);
@@ -1904,6 +1958,7 @@ impl FramePanelContent for ProductionFrame<'_> {
             Product::SketchOptions => crate::sketch_palette::shared_body(self.app, ui),
             Product::Bom => crate::bom_panel::shared_content(self.app, ui),
             Product::Thermal => crate::thermal_panel::shared_content(self.app, ui),
+            Product::ArcFlash => crate::arc_flash_panel::shared_content(self.app, ui),
             Product::PartsLibrary => crate::parts_library::shared_content(self.app, ui),
             Product::RenderLibrary => crate::render_workspace::library::shared_library(self.app, ui),
             Product::RenderInspector => crate::render_workspace::inspector_panel::shared_body(self.app, ui),

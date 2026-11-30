@@ -24,6 +24,7 @@ pub mod agent_chat;
 pub mod agent_cursor;
 pub mod agent_label;
 pub mod ai_connect;
+pub mod arc_flash_panel;
 pub use solidcraft_ui_kit::app_bar;
 pub use solidcraft_ui_kit::blur;
 pub mod bom_panel;
@@ -943,6 +944,8 @@ pub struct SolveApp {
     pub bom: Option<bom_panel::BomPanel>,
     /// The Enclosure Thermal panel and its inputs (kept for the session).
     pub thermal: Option<thermal_panel::ThermalPanel>,
+    /// The Arc Flash panel and its inputs (kept for the session).
+    pub arc_flash: Option<arc_flash_panel::ArcFlashPanel>,
     material_card_review: Option<material_card_review::ReviewWindow>,
     /// Context menus, rename box and Properties window.
     pub menu: context_menu::MenuState,
@@ -1393,6 +1396,7 @@ impl SolveApp {
             design_report: None,
             bom: None,
             thermal: None,
+            arc_flash: None,
             material_card_review: None,
             menu: context_menu::MenuState::default(),
             gesture: mouse_gesture::State::default(),
@@ -3445,6 +3449,10 @@ impl SolveApp {
         }
         if id == "thermal.enclosure" {
             thermal_panel::open(self);
+            return;
+        }
+        if id == "electrical.arc_flash" {
+            arc_flash_panel::open(self);
             return;
         }
         if id == "assembly.bom" {

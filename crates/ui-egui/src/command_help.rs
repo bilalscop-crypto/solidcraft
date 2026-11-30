@@ -74,6 +74,7 @@ pub const DOCUMENTED: &[&str] = &[
     "drawing.view.detail",
     "edit.checkpoint",
     "edit.restore_checkpoint",
+    "electrical.arc_flash",
     "explode.create",
     "face.delete",
     "file.insert_gerber",
