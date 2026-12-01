@@ -402,12 +402,20 @@ pub struct Ventilation {
     /// Fan volume flow with the filters fitted, m³/h; 0 uses the required airflow.
     pub airflow_m3_h: f64,
     pub outlet: Outlet,
+    /// Side of each fan's square cut-out, mm (for the inlet air velocity).
+    pub fan_opening_mm: f64,
 }
 
 impl Default for Ventilation {
     fn default() -> Self {
-        Self { fan_on: false, airflow_m3_h: 0.0, outlet: Outlet::BothSides }
+        Self { fan_on: false, airflow_m3_h: 0.0, outlet: Outlet::BothSides, fan_opening_mm: 177.0 }
     }
+}
+
+/// Air velocity through one fan's square cut-out, m/s, for a total airflow `v` m³/h.
+pub fn inlet_velocity(vent: &Ventilation, v: f64) -> f64 {
+    let side = (vent.fan_opening_mm / 1000.0).max(0.01);
+    v / f64::from(vent.outlet.fans()) / 3600.0 / (side * side)
 }
 
 /// Inside air rise above ambient at the bottom, mid-height and top, K, for total heat `p` W,
@@ -462,6 +470,10 @@ pub struct FanCase {
     pub airflow_m3_h: f64,
     /// Number of fans sharing it.
     pub fans: u32,
+    /// Air velocity through each fan's cut-out, m/s.
+    pub inlet_velocity_m_s: f64,
+    /// Mean upward air velocity across the enclosure's plan area, m/s.
+    pub bulk_velocity_m_s: f64,
     /// Airflow of each fan, m³/h, with the filters fitted.
     pub airflow_per_fan_m3_h: f64,
     /// Whether the airflow is the required one (none was entered): the airflow that brings the
@@ -616,6 +628,7 @@ impl Inputs {
         finite_in("h_outside", s.h_outside, 5.0, 100.0)?;
         finite_in("distribution_c", self.distribution_c, 1.0, 2.0)?;
         finite_in("airflow_m3_h", self.ventilation.airflow_m3_h, 0.0, 100_000.0)?;
+        finite_in("fan_opening_mm", self.ventilation.fan_opening_mm, 20.0, 2000.0)?;
         Ok(())
     }
 
@@ -782,6 +795,8 @@ pub fn calculate(inputs: &Inputs) -> Result<Results, String> {
         FanCase {
             airflow_m3_h: round(v, 1),
             fans: inputs.ventilation.outlet.fans(),
+            inlet_velocity_m_s: round(inlet_velocity(&inputs.ventilation, v), 2),
+            bulk_velocity_m_s: round(v / 3600.0 / (inputs.width_mm * inputs.depth_mm / 1.0e6).max(1e-6), 3),
             airflow_per_fan_m3_h: round(v / f64::from(inputs.ventilation.outlet.fans()), 1),
             sized,
             air_w_k: round(v / factor, 2),

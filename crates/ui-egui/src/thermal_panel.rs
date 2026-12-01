@@ -16,13 +16,18 @@ use solidcraft_thermal::{self as thermal, Face, Inputs, Installation, Load, Mate
 
 use crate::SolveApp;
 
+mod cutaway;
+
 pub(crate) const TITLE_KEY: &str = "cmd.thermal_enclosure";
 
 /// How the heat map shows the enclosure.
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
 pub enum View {
-    /// Outside surface temperature of each face.
+    /// Opened on the viewer's side: smooth temperature contours on the inside walls, the
+    /// mounting plate and the heat sources, the air coloured by velocity (CFD-style picture).
     #[default]
+    CutAway,
+    /// Outside surface temperature of each face.
     Surface,
     /// Inside air by height (door removed), with the airflow.
     InsideAir,
@@ -63,7 +68,7 @@ impl Default for ThermalPanel {
             playing: false,
             spin: true,
             yaw: -0.6,
-            view: View::Surface,
+            view: View::CutAway,
             show_on_model: true,
             show_airflow: true,
             model_box: None,
@@ -140,11 +145,11 @@ pub(crate) fn shared_content(app: &mut SolveApp, ui: &mut egui::Ui) {
 // The simulation picture, shared by the panel and the 3D view
 // ------------------------------------------------------------------------------------------
 
-/// Heat ramp: blue, cyan, green, yellow, red.
+/// Rainbow ramp as CFD post-processors draw it: blue, cyan, green, yellow, red.
 fn ramp(t: f64) -> Color32 {
     let t = if t.is_finite() { t.clamp(0.0, 1.0) } else { 0.0 } as f32;
     const STOPS: [(f32, [u8; 3]); 5] =
-        [(0.0, [40, 70, 200]), (0.25, [30, 170, 220]), (0.5, [60, 190, 90]), (0.75, [240, 200, 40]), (1.0, [220, 40, 30])];
+        [(0.0, [0, 40, 255]), (0.25, [0, 210, 255]), (0.5, [40, 215, 60]), (0.75, [255, 225, 0]), (1.0, [235, 20, 20])];
     for w in STOPS.windows(2) {
         let (a, ca) = w[0];
         let (b, cb) = w[1];
@@ -154,7 +159,7 @@ fn ramp(t: f64) -> Color32 {
             return Color32::from_rgb(mix(0), mix(1), mix(2));
         }
     }
-    Color32::from_rgb(220, 40, 30)
+    Color32::from_rgb(235, 20, 20)
 }
 
 fn with_alpha(c: Color32, a: u8) -> Color32 {
@@ -583,7 +588,8 @@ fn heat_map(ui: &mut egui::Ui, d: &mut ThermalPanel, r: &Results) {
     painter.rect_filled(rect, 4.0, visuals.extreme_bg_color);
 
     let (w, dpt, h) = ((inputs.width_mm / 1000.0) as f32, (inputs.depth_mm / 1000.0) as f32, (inputs.height_mm / 1000.0) as f32);
-    let legend_w = 54.0;
+    let cut = d.view == View::CutAway;
+    let legend_w = if cut { 92.0 } else { 54.0 };
     let span = (w * w + dpt * dpt).sqrt().max(h).max(0.01);
     let cam = Camera {
         yaw: d.yaw,
@@ -591,7 +597,7 @@ fn heat_map(ui: &mut egui::Ui, d: &mut ThermalPanel, r: &Results) {
         scale: ((rect.width() - legend_w - 30.0).min(rect.height() - 50.0) / (span * 1.35)).max(1.0),
         centre: Pos2::new(rect.left() + (rect.width() - legend_w) / 2.0, rect.center().y + 12.0),
     };
-    let (lo, hi) = scale(&frame, &inputs);
+    let (lo, hi) = if cut { cutaway::range(&frame, &inputs, [w, dpt, h]) } else { scale(&frame, &inputs) };
 
     // Ground shadow.
     let ground: Vec<Pos2> = [[-w / 2.0, -dpt / 2.0], [w / 2.0, -dpt / 2.0], [w / 2.0, dpt / 2.0], [-w / 2.0, dpt / 2.0]]
@@ -604,7 +610,14 @@ fn heat_map(ui: &mut egui::Ui, d: &mut ThermalPanel, r: &Results) {
     let visible = |n: [f32; 3], _c: [f32; 3]| cam.faces_viewer(n);
     let view = View3 { project: &project, visible: &visible, size: [w, dpt, h] };
     let paint = Paint { inside: d.view == View::InsideAir, airflow: d.show_airflow, alpha: 255, time, lo, hi, labels: true };
-    paint_enclosure(&painter, &view, &frame, &inputs, &paint);
+    let field = cutaway::Field::new(&frame, &inputs, [w, dpt, h]);
+    if cut {
+        if let Some((at, text)) = cutaway::paint(&painter, &view, &field, &paint) {
+            hot_marker(&painter, at, &text, time, 12.0);
+        }
+    } else {
+        paint_enclosure(&painter, &view, &frame, &inputs, &paint);
+    }
 
     // The sun and its rays.
     if let Some(s) = frame.sun_local {
@@ -630,17 +643,36 @@ fn heat_map(ui: &mut egui::Ui, d: &mut ThermalPanel, r: &Results) {
         painter.circle_stroke(sun, 13.0 * pulse, Stroke::new(1.0, gold.gamma_multiply(0.6)));
     }
 
-    legend(
-        &painter,
-        rect.right() - legend_w + 8.0,
-        rect.top() + 24.0,
-        rect.bottom() - 16.0,
-        lo,
-        hi,
-        r.t_limit_c,
-        visuals.text_color(),
-        visuals.error_fg_color,
-    );
+    if cut {
+        cutaway::legends(
+            &painter,
+            Pos2::new(rect.right() - legend_w + 22.0, rect.top() + 8.0),
+            &field,
+            lo,
+            hi,
+            visuals.text_color(),
+            visuals.error_fg_color,
+        );
+        painter.text(
+            rect.left_bottom() + Vec2::new(8.0, -6.0),
+            egui::Align2::LEFT_BOTTOM,
+            cutaway::NOT_CFD,
+            egui::FontId::proportional(10.0),
+            visuals.weak_text_color(),
+        );
+    } else {
+        legend(
+            &painter,
+            rect.right() - legend_w + 8.0,
+            rect.top() + 24.0,
+            rect.bottom() - 16.0,
+            lo,
+            hi,
+            r.t_limit_c,
+            visuals.text_color(),
+            visuals.error_fg_color,
+        );
+    }
     painter.text(
         rect.left_top() + Vec2::new(8.0, 8.0),
         egui::Align2::LEFT_TOP,
@@ -648,6 +680,16 @@ fn heat_map(ui: &mut egui::Ui, d: &mut ThermalPanel, r: &Results) {
         egui::FontId::proportional(12.0),
         visuals.text_color(),
     );
+}
+
+/// A pulsing red ring at a hot spot, with its label.
+fn hot_marker(painter: &egui::Painter, at: Pos2, text: &str, time: f32, font: f32) {
+    let pulse = 1.0 + 0.15 * (time * 4.0).sin();
+    painter.circle_stroke(at, 14.0 * pulse, Stroke::new(2.5, Color32::from_rgb(255, 40, 40)));
+    let galley = painter.layout_no_wrap(text.to_string(), egui::FontId::proportional(font), Color32::WHITE);
+    let r2 = egui::Rect::from_min_size(at + Vec2::new(18.0, -10.0), galley.size() + Vec2::splat(6.0));
+    painter.rect_filled(r2, 3.0, Color32::from_rgba_unmultiplied(160, 20, 20, 220));
+    painter.galley(r2.min + Vec2::splat(3.0), galley, Color32::WHITE);
 }
 
 /// Draw the simulation on the enclosure model in the 3D view, while the panel is open and
@@ -691,28 +733,40 @@ pub fn viewport_overlay(app: &SolveApp, painter: &egui::Painter, proj: &crate::v
         f64::from(n[0]) * dx + f64::from(n[1]) * dy + f64::from(n[2]) * dz < 0.0
     };
     let view = View3 { project: &project, visible: &visible, size };
-    let (lo, hi) = scale(&frame, &d.inputs);
-    let paint = Paint { inside: false, airflow: d.show_airflow, alpha: 165, time, lo, hi, labels: false };
-    let hot = paint_enclosure(painter, &view, &frame, &d.inputs, &paint);
     let tk = solidcraft_theme::Tokens::view();
-    if let Some(at) = hot {
-        let pulse = 1.0 + 0.15 * (time * 4.0).sin();
-        painter.circle_stroke(at, 14.0 * pulse, Stroke::new(2.5, Color32::from_rgb(255, 40, 40)));
-        let text = format!("Hot spot {:.0} °C > {:.0} °C", frame.hottest(&d.inputs), frame.limit);
-        let galley = painter.layout_no_wrap(text, egui::FontId::proportional(tk.font_small), Color32::WHITE);
-        let r2 = egui::Rect::from_min_size(at + Vec2::new(18.0, -10.0), galley.size() + Vec2::splat(6.0));
-        painter.rect_filled(r2, 3.0, Color32::from_rgba_unmultiplied(160, 20, 20, 220));
-        painter.galley(r2.min + Vec2::splat(3.0), galley, Color32::WHITE);
+    let cut = d.view == View::CutAway;
+    let field = cutaway::Field::new(&frame, &d.inputs, size);
+    let (lo, hi) = if cut { cutaway::range(&frame, &d.inputs, size) } else { scale(&frame, &d.inputs) };
+    let paint = Paint { inside: false, airflow: d.show_airflow, alpha: if cut { 240 } else { 165 }, time, lo, hi, labels: false };
+    let hot = if cut {
+        cutaway::paint(painter, &view, &field, &paint)
+    } else {
+        paint_enclosure(painter, &view, &frame, &d.inputs, &paint)
+            .map(|at| (at, format!("Hot spot {:.0} °C > {:.0} °C", frame.hottest(&d.inputs), frame.limit)))
+    };
+    if let Some((at, text)) = hot {
+        hot_marker(painter, at, &text, time, tk.font_small);
     }
-    // Legend and caption in the view's top-right corner.
-    let x = proj.rect.right() - 70.0;
-    let (y0, y1) = (proj.rect.top() + 70.0, proj.rect.top() + 250.0);
-    let bg = egui::Rect::from_min_max(Pos2::new(x - 12.0, y0 - 26.0), Pos2::new(x + 52.0, y1 + 10.0));
-    painter.rect_filled(bg, 4.0, Color32::from_black_alpha(120));
-    legend(painter, x, y0, y1, lo, hi, frame.limit, Color32::WHITE, Color32::from_rgb(255, 80, 80));
+    // Legends and caption in the view's top-right corner.
+    if cut {
+        let x = proj.rect.right() - 86.0;
+        let y0 = proj.rect.top() + 70.0;
+        let bg = egui::Rect::from_min_max(Pos2::new(x - 34.0, y0 - 6.0), Pos2::new(x + 74.0, y0 + 300.0));
+        painter.rect_filled(bg, 4.0, Color32::from_black_alpha(140));
+        cutaway::legends(painter, Pos2::new(x, y0), &field, lo, hi, Color32::WHITE, Color32::from_rgb(255, 80, 80));
+    } else {
+        let x = proj.rect.right() - 70.0;
+        let (y0, y1) = (proj.rect.top() + 70.0, proj.rect.top() + 250.0);
+        let bg = egui::Rect::from_min_max(Pos2::new(x - 12.0, y0 - 26.0), Pos2::new(x + 52.0, y1 + 10.0));
+        painter.rect_filled(bg, 4.0, Color32::from_black_alpha(120));
+        legend(painter, x, y0, y1, lo, hi, frame.limit, Color32::WHITE, Color32::from_rgb(255, 80, 80));
+    }
     let mut lines = vec![caption(d, &frame, r)];
     if let Some(fc) = &r.fan_case {
         lines.push(format!("{}: top {:.1} °C (−{:.1} K)", fan_text(fc), fc.t_top_c, fc.top_reduction_k));
+    }
+    if cut {
+        lines.push(cutaway::NOT_CFD.into());
     }
     let text = lines.join("\n");
     let galley = painter.layout(text, egui::FontId::proportional(tk.font_small), Color32::WHITE, 360.0);
@@ -839,6 +893,15 @@ fn ventilation_inputs(ui: &mut egui::Ui, d: &mut ThermalPanel) {
             5.0,
             " m³/h",
             "Total airflow of all the fans, with the filters fitted (maker's data). 0 sizes it: the airflow that puts the top at the limit. With two fans each takes half.",
+        );
+        num(
+            ui,
+            "Fan cut-out",
+            &mut v.fan_opening_mm,
+            20.0..=2000.0,
+            1.0,
+            " mm",
+            "Side of each fan's square cut-out (maker's data), for the air velocity through it.",
         );
         ui.label("Arrangement").on_hover_text(
             "Where the fans and the exhaust filters sit. Fans low blowing in, filters high, so the air sweeps up past the equipment and out of the hot zone.",
@@ -1104,6 +1167,7 @@ fn results_view(ui: &mut egui::Ui, inputs: &Inputs, r: &Results) {
             row("With fan: outlet air", format!("{:.1} °C", fc.t_outlet_c));
             row("Top reduced by the fan", format!("{:.1} K", fc.top_reduction_k));
             row("Air changes", format!("{:.0} per hour", fc.air_changes_per_hour));
+            row("Air velocity: fan cut-out / mean", format!("{:.2} / {:.2} m/s", fc.inlet_velocity_m_s, fc.bulk_velocity_m_s));
             row("Fan case", if fc.passes { "PASS".into() } else { "FAIL: top still over the limit".into() });
         }
     });
@@ -1214,6 +1278,9 @@ fn body(app: &mut SolveApp, ui: &mut egui::Ui, d: &mut ThermalPanel) {
                     ui.toggle_value(&mut d.show_airflow, "Airflow").on_hover_text("Show the moving air: natural convection, or the fan stream.");
                 });
                 ui.horizontal_wrapped(|ui| {
+                    ui.selectable_value(&mut d.view, View::CutAway, "Cut-away").on_hover_text(
+                        "Opened on your side: temperature contours on the inside walls, the mounting plate and the heat sources, and the air coloured by velocity. An estimate, not CFD.",
+                    );
                     ui.selectable_value(&mut d.view, View::Surface, "Surface").on_hover_text("Outside surface temperature of each face.");
                     ui.selectable_value(&mut d.view, View::InsideAir, "Inside air")
                         .on_hover_text("The air inside by height, door removed, with convection.");
@@ -1271,8 +1338,8 @@ mod tests {
 
     #[test]
     fn ramp_runs_cold_to_hot_and_survives_nan() {
-        assert_eq!(ramp(0.0), Color32::from_rgb(40, 70, 200));
-        assert_eq!(ramp(1.0), Color32::from_rgb(220, 40, 30));
+        assert_eq!(ramp(0.0), Color32::from_rgb(0, 40, 255));
+        assert_eq!(ramp(1.0), Color32::from_rgb(235, 20, 20));
         assert_eq!(ramp(f64::NAN), ramp(0.0));
         assert_eq!(ramp(5.0), ramp(1.0));
     }
@@ -1307,6 +1374,17 @@ mod tests {
         assert!(on.air(1.0) < off.air(1.0) - 1.0);
         assert!(on.air(1.0) <= r.t_limit_c + 0.1, "sized fan puts the top at the limit");
         assert_eq!(air_paths(&on, [0.8, 0.6, 2.0]).len(), 2, "both sides by default");
+        // The cut-away field: the sources are hotter than the air, the fan cools them, the air
+        // is fastest at the fans.
+        let size = [0.8, 0.6, 2.0];
+        let (f_off, f_on) = (cutaway::Field::new(&off, &inputs, size), cutaway::Field::new(&on, &inputs, size));
+        assert_eq!(f_off.sources.len(), inputs.loads.iter().filter(|l| l.power() > 0.5).count());
+        assert!(f_off.peak().0 > off.air(1.0) && f_on.peak().0 < f_off.peak().0);
+        let inlet = f_on.paths[0].inlet;
+        assert!(f_on.speed(inlet) > 3.0 * f_on.speed([0.0, 0.0, 0.0]));
+        assert!(f_on.temp(inlet) < f_on.temp([0.0, 0.0, 0.9]));
+        let (lo, hi) = cutaway::range(&on, &inputs, size);
+        assert!(lo < inputs.environment.t_max && hi >= f_off.peak().0 - 1e-9);
         let half = Frame::at(&inputs, &r, 12.0, 0.5);
         assert!(half.air(1.0) < off.air(1.0) && half.air(1.0) > on.air(1.0));
     }

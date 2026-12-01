@@ -38,7 +38,7 @@ it, or put it in a tab group. Close it with its ✕. Your inputs are kept until 
 |---|---|
 | Status line | **PASS** (natural cooling is enough) or **COOLING NEEDED**, with the top-of-enclosure temperature against your limit. With the fan on, a second line shows **WITH FAN**: the airflow, the new top temperature and how much the fan took off. |
 | Fan and display buttons | **Fan off / Fan on** switches the filter fan. The picture cools down to the fan case over about a second, so you see what the fan does. **Show on model** draws the heat and airflow on the enclosure in the 3D view. **Airflow** shows or hides the moving air. |
-| View buttons | **Surface** shows the outside surface temperature of each face. **Inside air** takes the door off and shows the air temperature by height, with convection rising (faster when the rise is bigger). **⟳ Spin** turns the model; drag the picture to turn it by hand. |
+| View buttons | **Cut-away** (the default) opens the enclosure on your side, CFD-style: see section 3a. **Surface** shows the outside surface temperature of each face. **Inside air** takes the door off and shows the air temperature by height, with convection rising (faster when the rise is bigger). **⟳ Spin** turns the model; drag the picture to turn it by hand. |
 | Outdoor only | **▶ Play day** runs the sun from dawn to dusk at about one hour per second. **Worst hour** jumps to the hour with the most solar gain. The slider sets the solar time. |
 | Heat map | Colours run blue (ambient) to red (hottest), with the internal limit marked on the scale in red. Each visible face shows its name and mid-height temperature. Outdoors, the sun and animated rays show which faces it lights. |
 | Day chart | Outdoor only. Top (red) and mean (orange) internal air temperature over the day, with the limit line. Click or drag on the chart to pick an hour. |
@@ -50,7 +50,34 @@ it, or put it in a tab group. Close it with its ✕. Your inputs are kept until 
 | Results | Effective area, k·Ae, losses, solar gain at the worst hour, mean, top and bottom internal temperatures, excess heat, fan airflow, heat exchanger, cooling unit and heater sizes, recommendation, warnings and notes. With the fan on, it adds the fan case: airflow (sized or entered; with two fans, the airflow per fan and the total), top, mid and bottom temperatures with the fan, outlet air temperature, how far the top dropped, air changes per hour, and PASS or FAIL. **Faces** lists the per-face areas, factors, irradiance and surface temperatures. |
 | Report | **Copy calculation sheet** copies a plain-text calculation for your design report. **Copy inputs (JSON)** saves the inputs as a record. **Load inputs** reads them back. **Reset to example** restores the defaults. |
 
-## 3a. Heat and airflow on the model (3D view)
+## 3a. Cut-away view (CFD-style picture)
+
+**Cut-away** is the default view, in the tab and on the model. It is drawn like a CFD result, but
+it is **not CFD**: it is an estimate from the same IEC TR 60890 heat balance and fan model as the
+results, and the picture says so.
+
+- **Cut-away.** The walls and roof on your side are removed (only their edges are drawn). You see
+  the far walls and the floor from the inside, and the mounting plate.
+- **Contours.** The temperature is drawn as smooth rainbow contours: blue is cool and red is hot.
+  The colours follow the inside air (hotter at the top, by the distribution factor c), the warm
+  air rising above each heat source, and the cool air coming in at the fans.
+- **Heat sources.** Each line in **Heat losses** is a block on the mounting plate, sized by its
+  loss and placed in list order, top to bottom, two across. **The positions are indicative.**
+  Put the lines in the order of your general arrangement to get a closer picture. Each block has
+  its own hot spot. Its surface rise is `P / (h·A)`, with h = 8 W/m²K in still air and more in
+  the fan stream. The rise is capped at 45 K because heatsinks are not modelled.
+- **Hot spot.** The hottest point over the limit gets a pulsing red ring and a label, such as
+  "VSD 22 kW: about NN °C, over the 50 °C limit".
+- **Legends.** **Temperature °C** has 12 numbered bands from just below the ambient to the
+  hottest point with the fan off, with the limit marked. Because the scale is fixed, switching the
+  fan on visibly cools the picture. **Air velocity m/s** has 8 bands from 0 to the velocity
+  through the fan cut-outs. The air streaks are coloured on this scale, so they are red and fast
+  at the fans and green to blue in the body of the enclosure.
+- **Velocities.** Through each fan cut-out: `v = Q per fan / cut-out area`. Enter the cut-out size
+  under **Ventilation** (default 177 mm square). Mean upward velocity: `v = Q / (W·D)`. With the fan
+  off, the natural convection speed scale is `0.1·√(g·H·ΔT/T)`, typically 0.1 to 0.2 m/s.
+
+## 3b. Heat and airflow on the model (3D view)
 
 With the tab open and **Show on model** on, the enclosure in the 3D view is drawn as a heat map.
 This is display only: the design is not changed, and **Show on model** off removes it.
@@ -172,8 +199,12 @@ Use the indoor case from 5.1 (limit 40 °C, ambient 35 °C).
 | With fan: top / mid / bottom | **40.0 / 38.3 / 36.5 °C** |
 | Top reduced by the fan | **36.4 K** |
 | Air changes | about **574 per hour** (0.96 m³ enclosure) |
+| Air velocity: fan cut-out / mean | about **2.45 / 0.32 m/s** (177 mm cut-outs) |
 | Fan case | **PASS** |
 
+   In **Cut-away**, the air velocity legend runs 0 to **2.5 m/s**. The streaks are red at the four
+   side cut-outs and green to blue in the body, and the heat-source blocks turn from red to
+   yellow-green as the fan comes in.
 3. Set the airflow to **523** (the basic formula). The top is **40.2 °C**, FAIL, with a warning that the fan is just short. This is the stratification margin the basic formula leaves out.
 4. Set the airflow to **300**. The top is **43.4 °C**, and the hot zone stays red at the top of the model.
 5. Outdoor case from 5.2 with **Fan on**, airflow 0: sized airflow about **241 m³/h**, or 2 × 121 m³/h (basic 211),
@@ -211,6 +242,9 @@ JSON that **Copy inputs** produces is the same parameter set.
 - The clear-sky model and the absorptance, sunshield and h_o values are typical figures. Confirm
   the design ambient, solar irradiance and any sunshield requirement against the project
   specification (for example, the client's standards for outdoor switchboards).
+- The cut-away contours, the heat-source hot spots and the air velocities are an estimate drawn
+  from the heat balance, not a CFD solution. Where the layout is tight, or a device runs near its
+  rating, confirm with the device makers' derating data or a CFD study.
 - The on-model picture is an animated estimate built on the same numbers. It is not CFD: it does
   not model internal partitions, device placement, short-circuiting between inlet and outlet, or
   the duct losses through the filters.
